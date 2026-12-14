@@ -1,47 +1,56 @@
-//| Manual Basket Manager - News Countdown & ADX Panel (Strict Profit Close) |
-//| Version 3.42.1                                                          |
 //+------------------------------------------------------------------+
-#property strict
-#property version   "3.42.1"
-#property description "Manual Basket Manager - News Countdown Timer & Improved EMA Dashboard"
+//| Manual Trend Follower V2 - Drag SL (Pending + Open Position)     |
+//| Version 5.4                                                       |
+//+------------------------------------------------------------------+
+#property version   "5.4"
+#property description "V2 - Drag SL pending & live, Risk 1%, TP 2%"
 
 #include <Trade/Trade.mqh>
+
+#define VOLUME_TF_COUNT 5
 CTrade trade;
 
-//====================== ORIGINAL INPUT SETTINGS =====================
-input group "=== BASKET SETTINGS ==="
-input double InpLot             = 0.01;
-input double InpBasketTP        = 20.0;
-input double InpMaxBasketLoss   = 10.0;
+//====================== INPUT SETTINGS =============================
+input group "=== TRADE SETTINGS ==="
+input double InpRiskPercent      = 1.0;
+input double InpTPPercent        = 2.0;
+input double InpAtrSLMultiplier  = 2.0;
+input double InpAtrTPMultiplier  = 4.0;
+input ENUM_TIMEFRAMES InpAtrTimeframe = PERIOD_M15;
 
-input group "=== TRAILING BASKET TP ==="
-input bool   InpUseTrailing     = true;
-input double InpTrailDistance   = 5.0;
+input group "=== BREAK-EVEN SETTINGS ==="
+input bool   InpUseBreakEven       = true;
+input double InpBreakEvenTriggerR  = 1.0;
+input int    InpBreakEvenOffsetPts = 2;
 
-input group "=== DAILY SETTINGS ==="
-input double InpMaxDailyLoss    = 30.0;
+input group "=== TRAILING STOP SETTINGS ==="
+input bool   InpUseTrailingStop    = true;
+input double InpTrailingTriggerR   = 1.5;
+input double InpTrailingAtrMultiplier = 2.0;
 
-input group "=== TRADE LIMIT ==="
-input int    InpMaxTrades       = 3;
+input group "=== TRADE LIMITS ==="
+input int InpMaxTrades            = 2;
+input int InpMaxDailyLosingTrades = 3;
 
 input group "=== CLICK PROTECTION ==="
-input int    InpClickCooldownMs = 1000;
+input int InpClickCooldownMs = 1000;
 
-input group "=== SPREAD & SYMBOL SETTINGS ==="
-input int    InpMaxSpreadPoints = 200;
+input group "=== SPREAD LIMITS ==="
+input int    InpSpreadGold      = 200;
+input int    InpSpreadBTC       = 800;
+input int    InpSpreadDefault   = 200;
 input string InpSymbolFilter    = "";
 input int    InpDeviation       = 30;
 input int    InpCheckSeconds    = 1;
 
 input group "=== TRADE IDENTIFICATION ==="
-input ulong  InpMagic           = 22001;
+input ulong InpMagic = 22002;
 
 input group "=== MARGIN PROTECTION ==="
 input bool   InpUseMarginProtection = true;
 input double InpMinFreeMargin       = 0.0;
 input double InpMinMarginLevel      = 200.0;
 
-//====================== NEWS FILTER SETTINGS ========================
 input group "=== ECONOMIC NEWS FILTER ==="
 input bool   InpUseNewsFilter        = true;
 input int    InpNewsMinutesBefore    = 30;
@@ -50,3676 +59,1240 @@ input int    InpMinNewsImportance    = 3;
 input string InpNewsCurrencyOverride = "";
 
 input group "=== JOURNAL SETTINGS ==="
-input bool   InpEnableJournal    = true;
-input string InpJournalFileName  = "Trading_Journal.csv";
+input bool   InpEnableJournal   = true;
+input string InpJournalFileName = "Trading_Journal_V2.csv";
 
-input group "=== MTF EMA DASHBOARD (DISPLAY ONLY) ==="
-input int    MTF_EMA_Fast_Period = 50;
-input int    MTF_EMA_Slow_Period = 200;
-input int    MTF_Panel_X         = 5;
-input int    MTF_Panel_Y         = 20;
-input color  MTF_Color_Bullish   = clrLimeGreen;
-input color  MTF_Color_Bearish   = clrRed;
-input color  MTF_Color_Neutral   = clrGray;
-input color  MTF_Color_Text      = clrWhite;
-input int    MTF_FontSize        = 9;
-input string MTF_FontName        = "Arial Bold";
-input bool   MTF_EnableAlerts    = true;
+input group "=== MTF EMA DASHBOARD ==="
+input int   MTF_EMA_Fast_Period = 50;
+input int   MTF_EMA_Slow_Period = 200;
+input int   MTF_Panel_X         = 5;
+input int   MTF_Panel_Y         = 20;
+input color MTF_Color_Bullish   = clrLimeGreen;
+input color MTF_Color_Bearish   = clrRed;
+input color MTF_Color_Neutral   = clrGray;
+input color MTF_Color_Text      = clrWhite;
+input int   MTF_FontSize        = 9;
+input string MTF_FontName       = "Arial Bold";
+input bool  MTF_EnableAlerts    = true;
 
-//====================== ADX MTF PANEL SETTINGS (DISPLAY ONLY) =======
 input group "========== ADX SETTINGS =========="
-input int    ADX_Period          = 14;
-input double Main_Threshold      = 20.0;   // H1 / H4 / D1
-input double M15_Threshold       = 22.0;
-input double M5_Threshold        = 20.0;
-input double Min_DI_Difference   = 3.0;
-input bool   Require_ADX_Rising  = true;
+input int    ADX_Period         = 14;
+input double Main_Threshold     = 20.0;
+input double M15_Threshold      = 22.0;
+input double M5_Threshold       = 20.0;
+input double Min_DI_Difference  = 3.0;
+input bool   Require_ADX_Rising = true;
 
 input group "========== ALERT SETTINGS =========="
-input bool   Alert_On_Agree      = false;
-input int    Min_TF_Agree        = 4;
-input bool   Alert_Popup         = true;
-input bool   Alert_Push          = false;
+input bool Alert_On_Agree = false;
+input int  Min_TF_Agree   = 4;
+input bool Alert_Popup    = true;
+input bool Alert_Push     = false;
 
 input group "========== PANEL POSITION =========="
-input ENUM_BASE_CORNER Panel_Corner = CORNER_LEFT_UPPER; // EMA ড্যাশবোর্ডের পাশে
-input int    Panel_X             = 65;                   // EMA ড্যাশবোর্ডের ডানপাশে
-input int    Panel_Y             = 20;
-input int    Panel_Width         = 100;
-input int    Panel_Height        = 10;
-input int    Panel_Gap           = 1;
+input ENUM_BASE_CORNER Panel_Corner = CORNER_LEFT_UPPER;
+input int Panel_X      = 65;
+input int Panel_Y      = 20;
+input int Panel_Width  = 100;
+input int Panel_Height = 10;
+input int Panel_Gap    = 1;
 
 input group "========== PANEL COLORS =========="
-input color  Glass_Color         = C'25,38,58';
-input color  Buy_Row_Color       = C'15,85,45';
-input color  Sell_Row_Color      = C'110,30,35';
-input color  Border_Color        = C'100,125,150';
-input color  Shadow_Color        = C'8,12,22';
-
-input color  Buy_Color           = clrWhite;
-input color  Sell_Color          = clrWhite;
-input color  Wait_Color          = clrSilver;
-input color  Rising_Color        = clrLimeGreen;
-input color  Falling_Color       = clrOrange;
+input color Glass_Color   = C'25,38,58';
+input color Buy_Row_Color = C'15,85,45';
+input color Sell_Row_Color = C'110,30,35';
+input color Border_Color  = C'100,125,150';
+input color Shadow_Color  = C'8,12,22';
+input color Buy_Color     = clrWhite;
+input color Sell_Color    = clrWhite;
+input color Wait_Color    = clrSilver;
+input color Rising_Color  = clrLimeGreen;
+input color Falling_Color = clrOrange;
 
 input group "========== DISPLAY SETTINGS =========="
-input bool   Show_ADX_Value      = true;
-input bool   Show_DI_Difference  = true;
-input bool   Show_ADX_Trend      = true;
-input int    Font_Size           = 7;
-input string Panel_Font          = "Arial";
-input int    Update_Seconds      = 1;   // এখন ব্যবহৃত হয় না; EA-এর InpCheckSeconds টাইমার ব্যবহার হয়
+input bool Show_ADX_Value     = true;
+input bool Show_DI_Difference = true;
+input bool Show_ADX_Trend     = true;
+input int  Font_Size          = 7;
+input string Panel_Font       = "Arial";
+
+input group "========== VOLUME DASHBOARD =========="
+input int    InpVolumePeriod         = 20;
+input double InpVolumeMultiplier     = 1.20;
+input double InpVolumeMinBodyRatio   = 0.50;
+input int    Volume_Panel_X          = 285;
+input int    Volume_Panel_Y          = 20;
+input int    Volume_Panel_Width      = 185;
+input int    Volume_Panel_Height     = 10;
+input int    Volume_Panel_Gap        = 1;
+input int    Volume_Font_Size        = 7;
+input color  Volume_Buy_Color        = C'15,85,45';
+input color  Volume_Sell_Color       = C'110,30,35';
+input color  Volume_Neutral_Color    = clrGray;
+input color  Volume_Wait_Color       = clrGray;
+input color  Volume_Error_Color      = clrGray;
 
 //====================== GLOBAL VARIABLES ============================
 string prefix;
-string gvDay, gvBasketsCount, gvClose, gvAccountClose;
-string gvTrailActive, gvTrailPeak;
-string gvJournalID, gvJournalOrders, gvJournalLots;
-string gvJournalProfit, gvJournalType;
-
-int    dailyBasketsCount = 0;
-double dailyRealizedPL   = 0.0;
-int    currentDay        = 0;
-
-bool closingBasket       = false;
 bool accountClosePending = false;
-bool trailActive         = false;
+ulong lastActionTick = 0;
+int atrHandle = INVALID_HANDLE;
 
-double trailPeak         = 0.0;
-ulong  lastActionTick    = 0;
+ulong  lastPanelTick      = 0;
+ulong  lastNewsTick       = 0;
+bool   newsCacheValid     = false;
+string cachedNewsText     = "News: --";
+color  cachedNewsColor    = clrLightGray;
+ulong  lastModifyLogTick  = 0;
+ulong  initTick           = 0;
+ulong  lastRiskCleanTick  = 0;
+
+// Pending state
+int    pendingDir          = 0;
+double pending_sl_price    = 0.0;
+double pending_tp_price    = 0.0;
+double pending_entry_price = 0.0;
+double pending_lot         = 0.0;
 
 //====================== UI VARIABLES ================================
 int btnPanelX = 800;
 int btnPanelY = 20;
 int infoPanelX = 2;
 int infoPanelY = 500;
-int infoPanelWidth = 250;
-int histPanelX = 2;
-int histPanelY = 110;
-int histWidth = 60;
-int histRowHeight = 10;
-int histMaxItems = 10;
+int infoPanelWidth = 150;
 int infoFontSize = 10;
-int infoRowHeight = 22;
+int infoRowHeight = 12;
 
 //====================== UI OBJECT NAMES =============================
-string BTN_PANEL_BG     = "MBM_BTN_BG";
-string INFO_PANEL_BG    = "MBM_INFO_BG";
-string HIST_PANEL_BG    = "MBM_HIST_BG";
-string BUY_BUTTON       = "MBM_BUY";
-string SELL_BUTTON      = "MBM_SELL";
-string CLOSEBEST_BUTTON = "MBM_CLOSEBEST";
-string CLOSEALL_BUTTON  = "MBM_CLOSEALL";
-string BTN_PLUS         = "MBM_PLUS";
-string BTN_MINUS        = "MBM_MINUS";
-string LBL_STATUS       = "MBM_STATUS";
-string LBL_NEWS         = "MBM_NEWS";
-string LBL_BALANCE      = "MBM_BALANCE";
-string LBL_EQUITY       = "MBM_EQUITY";
-string LBL_AVGBUY       = "MBM_AVGBUY";
-string LBL_AVGSELL      = "MBM_AVGSELL";
-string LBL_DAILY_BG     = "MBM_DAILY_BG";
-string LBL_DAILY_TEXT   = "MBM_DAILY_TEXT";
-string HIST_LBL[20];
+string BTN_PANEL_BG     = "V2MBM_BTN_BG";
+string INFO_PANEL_BG    = "V2MBM_INFO_BG";
+string BUY_BUTTON       = "V2MBM_BUY";
+string SELL_BUTTON      = "V2MBM_SELL";
+string CLOSEBEST_BUTTON = "V2MBM_CLOSEBEST";
+string CLOSEALL_BUTTON  = "V2MBM_CLOSEALL";
+string BTN_PLUS         = "V2MBM_PLUS";
+string BTN_MINUS        = "V2MBM_MINUS";
+string LBL_STATUS       = "V2MBM_STATUS";
+string LBL_NEWS         = "V2MBM_NEWS";
+string LBL_COUNTDOWN    = "V2MBM_COUNTDOWN";
+string LBL_BALANCE      = "V2MBM_BALANCE";
+string LBL_EQUITY       = "V2MBM_EQUITY";
+string LBL_DAILY_BG     = "V2MBM_DAILY_BG";
+string LBL_DAILY_TEXT   = "V2MBM_DAILY_TEXT";
+string PENDING_SL_LINE    = "V2MBM_PENDING_SL";
+string PENDING_TP_LINE    = "V2MBM_PENDING_TP";
+string PENDING_ENTRY_LINE = "V2MBM_PENDING_ENTRY";
 
-//====================== MTF DASHBOARD VARIABLES =====================
+// Open position SL line prefix (draggable)
+const string POS_SL_PREFIX = "V2MBM_POS_SL_";
+
+//====================== MTF / VOLUME / ADX STRUCTS ==================
 #define MTF_TF_COUNT 5
-
-ENUM_TIMEFRAMES mtfTFs[MTF_TF_COUNT] =
-{
-   PERIOD_M5,
-   PERIOD_M15,
-   PERIOD_H1,
-   PERIOD_H4,
-   PERIOD_D1
-};
-
-string mtfTF_Names[MTF_TF_COUNT] =
-{
-   "M5", "M15", "H1", "H4", "D1"
-};
-
+ENUM_TIMEFRAMES mtfTFs[MTF_TF_COUNT] = {PERIOD_M5, PERIOD_M15, PERIOD_H1, PERIOD_H4, PERIOD_D1};
+string mtfTF_Names[MTF_TF_COUNT] = {"M5","M15","H1","H4","D1"};
 int mtfEmaFastHandles[MTF_TF_COUNT];
 int mtfEmaSlowHandles[MTF_TF_COUNT];
-
-string MTF_OBJ_PREFIX = "MTF_Dashboard_";
-
-struct MTFTrendInfo
-{
-   double emaFast;
-   double emaSlow;
-   double price;
-   int    trend;
-   color  trendColor;
-};
-
+string MTF_OBJ_PREFIX = "V2MTF_Dashboard_";
+struct MTFTrendInfo { double emaFast; double emaSlow; double price; int trend; color trendColor; };
 MTFTrendInfo mtfTrends[MTF_TF_COUNT];
 
-//====================== ADX PANEL VARIABLES =========================
+struct VolumeInfo { double ratio; double bodyRatio; int state; bool ready; string status; };
+VolumeInfo volumeInfo[VOLUME_TF_COUNT];
+const string VOLUME_OBJ_PREFIX = "V2VOL_ADV_GLASS_";
+int v_Font = 7; int v_Width = 185; int v_Height = 18; int v_LastW = 0; int v_LastH = 0;
+
 #define ADX_TF_COUNT 5
-
-ENUM_TIMEFRAMES ADX_TF[ADX_TF_COUNT] =
-{
-   PERIOD_M5,
-   PERIOD_M15,
-   PERIOD_H1,
-   PERIOD_H4,
-   PERIOD_D1
-};
-
-string ADX_TF_Name[ADX_TF_COUNT] =
-{
-   "M5", "M15", "H1", "H4", "D1"
-};
-
-int      ADX_Handle[ADX_TF_COUNT];
-datetime ADX_LastBar[ADX_TF_COUNT];
-bool     ADX_Ready[ADX_TF_COUNT];
-int      ADX_SigState[ADX_TF_COUNT];
-
-const string ADX_OBJ_PREFIX = "ADX_ADV_GLASS_";
-
-int g_Font;
-int g_Width;
-int g_Height;
-int g_MinBars;
-int g_MinAgree;
-
-int g_ColTF;
-int g_ColADX;
-int g_ColDI;
-int g_ColTrend;
-int g_ColSig;
-
-int g_LastW = 0;
-int g_LastH = 0;
-
-bool g_AlertArmed = false;
-int  g_LastDir = 0;
+ENUM_TIMEFRAMES ADX_TF[ADX_TF_COUNT] = {PERIOD_M5, PERIOD_M15, PERIOD_H1, PERIOD_H4, PERIOD_D1};
+string ADX_TF_Name[ADX_TF_COUNT] = {"M5","M15","H1","H4","D1"};
+int ADX_Handle[ADX_TF_COUNT]; datetime ADX_LastBar[ADX_TF_COUNT]; bool ADX_Ready[ADX_TF_COUNT]; int ADX_SigState[ADX_TF_COUNT];
+const string ADX_OBJ_PREFIX = "V2ADX_ADV_GLASS_";
+int g_Font, g_Width, g_Height, g_MinBars, g_MinAgree, g_ColTF, g_ColADX, g_ColDI, g_ColTrend, g_ColSig, g_LastW = 0, g_LastH = 0;
+bool g_AlertArmed = false; int g_LastDir = 0;
 
 //====================== BASIC HELPERS ===============================
-string ManagedSymbol()
-{
-   return (InpSymbolFilter == "") ? _Symbol : InpSymbolFilter;
-}
+string ManagedSymbol() { return (InpSymbolFilter == "") ? _Symbol : InpSymbolFilter; }
+string AccountCurrency() { return AccountInfoString(ACCOUNT_CURRENCY); }
+int PriceDigits(const string symbol) { return (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS); }
+int VolumeDigits(const string symbol) { double step = SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP); int digits = 0; while(step < 1.0 && digits < 8) { step *= 10.0; digits++; } return digits; }
+bool CooldownPassed() { ulong now = GetTickCount64(); if(lastActionTick != 0 && now - lastActionTick < (ulong)MathMax(0, InpClickCooldownMs)) return false; lastActionTick = now; return true; }
 
-string AccountCurrency()
-{
-   return AccountInfoString(ACCOUNT_CURRENCY);
-}
+//====================== POSITION LOGIC ==============================
+bool IsManagedPosition() { return ((ulong)PositionGetInteger(POSITION_MAGIC) == InpMagic); }
+int CountPositions() { int count = 0; for(int i = PositionsTotal() - 1; i >= 0; i--) { if(PositionGetTicket(i) > 0 && IsManagedPosition()) count++; } return count; }
 
-int PriceDigits(const string symbol)
-{
-   return (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
-}
-
-int VolumeDigits(const string symbol)
-{
-   double step = SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP);
-   int digits = 0;
-
-   while(step < 1.0 && digits < 8)
-   {
-      step *= 10.0;
-      digits++;
-   }
-
-   return digits;
-}
-
-int GetServerDay()
-{
-   MqlDateTime dt;
-   TimeToStruct(TimeTradeServer(), dt);
-
-   return dt.year * 10000 + dt.mon * 100 + dt.day;
-}
-
-bool CooldownPassed()
-{
-   ulong now = GetTickCount64();
-
-   if(lastActionTick != 0 &&
-      now - lastActionTick < (ulong)InpClickCooldownMs)
-      return false;
-
-   lastActionTick = now;
-   return true;
-}
-
-//====================== EXACT NET PROFIT & COMMISSION ===============
-double GetPositionEntryCommission(ulong pos_ticket)
-{
+//====================== NET PROFIT & COMMISSION =====================
+double GetPositionEntryCommission(ulong pos_ticket) {
    double comm = 0.0;
-
-   if(HistorySelectByPosition(pos_ticket))
-   {
-      int deals = HistoryDealsTotal();
-
-      for(int i = 0; i < deals; i++)
-      {
+   if(HistorySelectByPosition(pos_ticket)) {
+      for(int i = 0; i < HistoryDealsTotal(); i++) {
          ulong deal = HistoryDealGetTicket(i);
-
-         if(HistoryDealGetInteger(deal, DEAL_ENTRY) == DEAL_ENTRY_IN)
-         {
-            comm += MathAbs(
-               HistoryDealGetDouble(deal, DEAL_COMMISSION)
-            );
-         }
+         if(deal == 0) continue;
+         if(HistoryDealGetInteger(deal, DEAL_ENTRY) == DEAL_ENTRY_IN) comm += MathAbs(HistoryDealGetDouble(deal, DEAL_COMMISSION));
       }
    }
-
    return comm;
 }
 
-double BasketNetProfit()
-{
-   double totalProfit = 0.0;
-   double totalCommission = 0.0;
-
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
+double BasketNetProfit() {
+   double totalProfit = 0.0; double totalCommission = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
       ulong ticket = PositionGetTicket(i);
-
-      if(ticket == 0 || !IsManagedPosition())
-         continue;
-
-      totalProfit += PositionGetDouble(POSITION_PROFIT)
-                   + PositionGetDouble(POSITION_SWAP);
-
+      if(ticket == 0 || !IsManagedPosition()) continue;
+      totalProfit += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
       totalCommission += GetPositionEntryCommission(ticket) * 2.0;
    }
-
    return totalProfit - totalCommission;
 }
 
-double GetBestNetProfit()
-{
+double GetBestNetProfit() {
    double bestProfit = 0.0;
-
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
       ulong ticket = PositionGetTicket(i);
-
-      if(ticket == 0 || !IsManagedPosition())
-         continue;
-
-      double comm = GetPositionEntryCommission(ticket) * 2.0;
-
-      double net =
-         PositionGetDouble(POSITION_PROFIT)
-         + PositionGetDouble(POSITION_SWAP)
-         - comm;
-
-      if(net > bestProfit)
-         bestProfit = net;
+      if(ticket == 0 || !IsManagedPosition()) continue;
+      double net = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP) - GetPositionEntryCommission(ticket) * 2.0;
+      if(net > bestProfit) bestProfit = net;
    }
-
    return bestProfit;
 }
 
-//====================== NEWS FILTER LOGIC ===========================
-void GetNewsDisplayInfo(string &newsText, color &newsColor)
-{
-   newsText = "News: No blocking news";
-   newsColor = clrLightGray;
-
-   if(!InpUseNewsFilter)
-   {
-      newsText = "News: Filter OFF";
-      return;
-   }
-
-   datetime now = TimeTradeServer();
-   datetime from = now - (InpNewsMinutesAfter * 60);
-   datetime to = now + (24 * 3600);
-
-   MqlCalendarValue values[];
-   int total = CalendarValueHistory(values, from, to);
-
-   if(total < 0)
-   {
-      newsText = "News: Calendar unavailable";
-      newsColor = clrRed;
-      return;
-   }
-
-   if(total == 0)
-      return;
-
-   string baseCur =
-      SymbolInfoString(ManagedSymbol(), SYMBOL_CURRENCY_BASE);
-
-   string quoteCur =
-      SymbolInfoString(ManagedSymbol(), SYMBOL_CURRENCY_PROFIT);
-
-   if(InpNewsCurrencyOverride != "")
-   {
-      baseCur = InpNewsCurrencyOverride;
-      quoteCur = InpNewsCurrencyOverride;
-   }
-
-   datetime nearestTime = 0;
-   bool isBlocked = false;
-
-   string nearestEventName = "";
-   string nearestImpStr = "";
-
-   for(int i = 0; i < ArraySize(values); i++)
-   {
-      MqlCalendarEvent event;
-
-      if(!CalendarEventById(values[i].event_id, event))
-         continue;
-
-      if((int)event.importance < InpMinNewsImportance)
-         continue;
-
-      MqlCalendarCountry country;
-
-      if(!CalendarCountryById(event.country_id, country))
-         continue;
-
-      if(country.currency != baseCur &&
-         country.currency != quoteCur)
-         continue;
-
-      datetime newsTime = values[i].time;
-
-      if(newsTime >= now - (InpNewsMinutesAfter * 60) &&
-         newsTime <= now + (InpNewsMinutesBefore * 60))
-      {
-         isBlocked = true;
-      }
-
-      if(newsTime >= now - (InpNewsMinutesAfter * 60) &&
-         (nearestTime == 0 || newsTime < nearestTime))
-      {
-         nearestTime = newsTime;
-         nearestEventName = event.name;
-
-         nearestImpStr = "Low";
-
-         if((int)event.importance == 2)
-            nearestImpStr = "Med";
-
-         if((int)event.importance >= 3)
-            nearestImpStr = "High";
-      }
-   }
-
-   if(nearestTime > 0)
-   {
-      int diffMins = (int)((nearestTime - now) / 60);
-
-      if(isBlocked)
-      {
-         int unlockMins =
-            (int)((nearestTime + (InpNewsMinutesAfter * 60) - now) / 60);
-
-         if(unlockMins < 0)
-            unlockMins = 0;
-
-         newsText = StringFormat(
-            "BLOCKED! Unlocks in %dm | %s",
-            unlockMins,
-            nearestEventName
-         );
-
-         newsColor = clrOrangeRed;
-      }
-      else
-      {
-         if(diffMins >= 0)
-         {
-            newsText = StringFormat(
-               "News: %s | %s | In %dm",
-               nearestEventName,
-               nearestImpStr,
-               diffMins
-            );
-
-            newsColor = clrLightGray;
-         }
-      }
-   }
-}
-
-bool IsNewsTimeBlocked()
-{
-   if(!InpUseNewsFilter)
-      return false;
-
-   datetime now = TimeTradeServer();
-
-   datetime from = now - (InpNewsMinutesAfter * 60);
-   datetime to = now + (InpNewsMinutesBefore * 60);
-
-   MqlCalendarValue values[];
-
-   int total = CalendarValueHistory(values, from, to);
-
-   if(total < 0)
-   {
-      Print("NEWS FILTER WARNING: Calendar unavailable.");
-      return true;
-   }
-
-   if(total == 0)
-      return false;
-
-   string baseCur =
-      SymbolInfoString(ManagedSymbol(), SYMBOL_CURRENCY_BASE);
-
-   string quoteCur =
-      SymbolInfoString(ManagedSymbol(), SYMBOL_CURRENCY_PROFIT);
-
-   if(InpNewsCurrencyOverride != "")
-   {
-      baseCur = InpNewsCurrencyOverride;
-      quoteCur = InpNewsCurrencyOverride;
-   }
-
-   for(int i = 0; i < ArraySize(values); i++)
-   {
-      MqlCalendarEvent event;
-
-      if(!CalendarEventById(values[i].event_id, event))
-         continue;
-
-      if((int)event.importance < InpMinNewsImportance)
-         continue;
-
-      MqlCalendarCountry country;
-
-      if(!CalendarCountryById(event.country_id, country))
-         continue;
-
-      if(country.currency == baseCur ||
-         country.currency == quoteCur)
-         return true;
-   }
-
-   return false;
-}
-
-//====================== SAVE / LOAD ================================
-void SaveData()
-{
-   GlobalVariableSet(gvDay, currentDay);
-   GlobalVariableSet(gvBasketsCount, dailyBasketsCount);
-   GlobalVariableSet(gvClose, closingBasket ? 1.0 : 0.0);
-   GlobalVariableSet(gvAccountClose, accountClosePending ? 1.0 : 0.0);
-   GlobalVariableSet(gvTrailActive, trailActive ? 1.0 : 0.0);
-   GlobalVariableSet(gvTrailPeak, trailPeak);
-}
-
-void ResetTrail()
-{
-   trailActive = false;
-   trailPeak = 0.0;
-   SaveData();
-}
-
-void LoadData()
-{
-   int today = GetServerDay();
-
-   currentDay =
-      GlobalVariableCheck(gvDay)
-      ? (int)GlobalVariableGet(gvDay)
-      : today;
-
-   dailyBasketsCount =
-      GlobalVariableCheck(gvBasketsCount)
-      ? (int)GlobalVariableGet(gvBasketsCount)
-      : 0;
-
-   closingBasket =
-      GlobalVariableCheck(gvClose) &&
-      GlobalVariableGet(gvClose) > 0.5;
-
-   accountClosePending =
-      GlobalVariableCheck(gvAccountClose) &&
-      GlobalVariableGet(gvAccountClose) > 0.5;
-
-   trailActive =
-      GlobalVariableCheck(gvTrailActive) &&
-      GlobalVariableGet(gvTrailActive) > 0.5;
-
-   trailPeak =
-      GlobalVariableCheck(gvTrailPeak)
-      ? GlobalVariableGet(gvTrailPeak)
-      : 0.0;
-
-   if(currentDay != today)
-   {
-      currentDay = today;
-      dailyBasketsCount = 0;
-   }
-
-   if(!trailActive)
-      trailPeak = 0.0;
-
-   SaveData();
-}
-
-//====================== JOURNAL SYSTEM ==============================
-string JournalBasketID()
-{
-   if(!GlobalVariableCheck(gvJournalID))
-      return "";
-
-   double id = GlobalVariableGet(gvJournalID);
-
-   return (id <= 0.0)
-          ? ""
-          : "B_" + IntegerToString((long)id);
-}
-
-string JournalBasketType()
-{
-   if(!GlobalVariableCheck(gvJournalType))
-      return "";
-
-   double type = GlobalVariableGet(gvJournalType);
-
-   if(type > 0.0)
-      return "BUY";
-
-   if(type < 0.0)
-      return "SELL";
-
-   return "";
-}
-
-bool IsManagedPositionID(const ulong positionID)
-{
-   if(positionID == 0)
-      return false;
-
-   datetime now = TimeTradeServer();
-
-   if(!HistorySelect(0, now + 3600))
-      return false;
-
-   int total = HistoryDealsTotal();
-
-   for(int i = 0; i < total; i++)
-   {
-      ulong deal = HistoryDealGetTicket(i);
-
-      if(deal == 0 ||
-         HistoryDealGetString(deal, DEAL_SYMBOL) != ManagedSymbol())
-         continue;
-
-      if((ulong)HistoryDealGetInteger(deal, DEAL_POSITION_ID) != positionID)
-         continue;
-
-      long magic = HistoryDealGetInteger(deal, DEAL_MAGIC);
-
-      ENUM_DEAL_ENTRY entry =
-         (ENUM_DEAL_ENTRY)HistoryDealGetInteger(deal, DEAL_ENTRY);
-
-      if((ulong)magic == InpMagic &&
-         (entry == DEAL_ENTRY_IN || entry == DEAL_ENTRY_INOUT))
-         return true;
-   }
-
-   return false;
-}
-
-void InitJournalGlobals()
-{
-   gvJournalID = prefix + "_JRN_ID";
-   gvJournalOrders = prefix + "_JRN_ORD";
-   gvJournalLots = prefix + "_JRN_LOT";
-   gvJournalProfit = prefix + "_JRN_PRF";
-   gvJournalType = prefix + "_JRN_TYP";
-}
-
-void Journal_WriteDetail(ulong deal_ticket)
-{
-   if(!InpEnableJournal || !HistoryDealSelect(deal_ticket))
-      return;
-
-   int handle = FileOpen(
-      InpJournalFileName,
-      FILE_READ | FILE_WRITE | FILE_CSV | FILE_ANSI,
-      ','
-   );
-
-   if(handle == INVALID_HANDLE)
-      return;
-
-   FileSeek(handle, 0, SEEK_END);
-
-   if(FileTell(handle) == 0)
-   {
-      FileWrite(
-         handle,
-         "Row Type", "Basket ID", "Date", "Time",
-         "Symbol", "Type", "Orders", "Total Lot",
-         "Net Profit", "Comment"
-      );
-   }
-
-   datetime dt =
-      (datetime)HistoryDealGetInteger(deal_ticket, DEAL_TIME);
-
-   MqlDateTime time_struct;
-   TimeToStruct(dt, time_struct);
-
-   string date_str = StringFormat(
-      "%04d.%02d.%02d",
-      time_struct.year,
-      time_struct.mon,
-      time_struct.day
-   );
-
-   string time_str = StringFormat(
-      "%02d:%02d:%02d",
-      time_struct.hour,
-      time_struct.min,
-      time_struct.sec
-   );
-
-   long type = HistoryDealGetInteger(deal_ticket, DEAL_TYPE);
-
-   string type_str =
-      (type == DEAL_TYPE_BUY)
-      ? "SELL (Close BUY)"
-      : "BUY (Close SELL)";
-
-   string basketID = JournalBasketID();
-
-   if(basketID == "")
-      basketID = "B_MANUAL";
-
-   double volume =
-      HistoryDealGetDouble(deal_ticket, DEAL_VOLUME);
-
-   double net =
-      HistoryDealGetDouble(deal_ticket, DEAL_PROFIT)
-      + HistoryDealGetDouble(deal_ticket, DEAL_SWAP)
-      + HistoryDealGetDouble(deal_ticket, DEAL_COMMISSION)
-      + HistoryDealGetDouble(deal_ticket, DEAL_FEE);
-
-   FileWrite(
-      handle,
-      "DETAIL",
-      basketID,
-      date_str,
-      time_str,
-      HistoryDealGetString(deal_ticket, DEAL_SYMBOL),
-      type_str,
-      "1",
-      DoubleToString(volume, 2),
-      DoubleToString(net, 2),
-      HistoryDealGetString(deal_ticket, DEAL_COMMENT)
-   );
-
-   FileClose(handle);
-}
-
-void Journal_WriteSummary()
-{
-   string basketID = JournalBasketID();
-
-   if(basketID == "")
-      return;
-
-   if(InpEnableJournal)
-   {
-      int orders = (int)GlobalVariableGet(gvJournalOrders);
-      double lots = GlobalVariableGet(gvJournalLots);
-      double net = GlobalVariableGet(gvJournalProfit);
-      string type = JournalBasketType();
-
-      datetime dt = TimeTradeServer();
-
-      MqlDateTime time_struct;
-      TimeToStruct(dt, time_struct);
-
-      string date_str = StringFormat(
-         "%04d.%02d.%02d",
-         time_struct.year,
-         time_struct.mon,
-         time_struct.day
-      );
-
-      string time_str = StringFormat(
-         "%02d:%02d:%02d",
-         time_struct.hour,
-         time_struct.min,
-         time_struct.sec
-      );
-
-      int handle = FileOpen(
-         InpJournalFileName,
-         FILE_READ | FILE_WRITE | FILE_CSV | FILE_ANSI,
-         ','
-      );
-
-      if(handle != INVALID_HANDLE)
-      {
-         FileSeek(handle, 0, SEEK_END);
-
-         FileWrite(
-            handle,
-            "SUMMARY",
-            basketID,
-            date_str,
-            time_str,
-            ManagedSymbol(),
-            type,
-            IntegerToString(orders),
-            DoubleToString(lots, 2),
-            DoubleToString(net, 2),
-            "Basket Closed"
-         );
-
-         FileClose(handle);
-      }
-   }
-
-   GlobalVariableSet(gvJournalID, 0.0);
-   GlobalVariableSet(gvJournalOrders, 0.0);
-   GlobalVariableSet(gvJournalLots, 0.0);
-   GlobalVariableSet(gvJournalProfit, 0.0);
-   GlobalVariableSet(gvJournalType, 0.0);
-}
-
-//====================== FILTERS & COUNTS ============================
-bool IsManagedPosition()
-{
-   return (
-      (ulong)PositionGetInteger(POSITION_MAGIC) == InpMagic &&
-      PositionGetString(POSITION_SYMBOL) == ManagedSymbol()
-   );
-}
-
-bool IsManagedOrder()
-{
-   return (
-      (ulong)OrderGetInteger(ORDER_MAGIC) == InpMagic &&
-      OrderGetString(ORDER_SYMBOL) == ManagedSymbol()
-   );
-}
-
-int CountPositions()
-{
-   int count = 0;
-
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
-      if(PositionGetTicket(i) > 0 && IsManagedPosition())
-         count++;
-   }
-
-   return count;
-}
-
-int TotalExposure()
-{
-   int count = 0;
-
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
-      if(PositionGetTicket(i) > 0 && IsManagedPosition())
-         count++;
-   }
-
-   for(int i = OrdersTotal() - 1; i >= 0; i--)
-   {
-      if(OrderGetTicket(i) > 0 && IsManagedOrder())
-         count++;
-   }
-
-   return count;
-}
-
-bool HasExposure()
-{
-   return TotalExposure() > 0;
-}
-
-bool HasAnyAccountExposure()
-{
-   return (PositionsTotal() > 0 || OrdersTotal() > 0);
-}
-
-int GetBasketDirection()
-{
-   bool hasBuy = false;
-   bool hasSell = false;
-
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
-      ulong ticket = PositionGetTicket(i);
-
-      if(ticket == 0 || !IsManagedPosition())
-         continue;
-
-      ENUM_POSITION_TYPE type =
-         (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
-
-      if(type == POSITION_TYPE_BUY)
-         hasBuy = true;
-
-      if(type == POSITION_TYPE_SELL)
-         hasSell = true;
-   }
-
-   if(hasBuy && hasSell)
-      return 2;
-
-   if(hasBuy)
-      return 1;
-
-   if(hasSell)
-      return -1;
-
-   return 0;
-}
-
-bool DailyLocked()
-{
-   return (
-      dailyRealizedPL + BasketNetProfit()
-      <= -InpMaxDailyLoss
-   );
-}
-
 //====================== DAILY STATS =================================
-void RecalculateDailyStats()
-{
-   datetime now = TimeTradeServer();
-
-   MqlDateTime dt;
-   TimeToStruct(now, dt);
-
-   dt.hour = 0;
-   dt.min = 0;
-   dt.sec = 0;
-
-   datetime dayStart = StructToTime(dt);
-
-   dailyRealizedPL = 0.0;
-
-   if(!HistorySelect(dayStart, now + 3600))
-      return;
-
-   int total = HistoryDealsTotal();
-
-   for(int i = 0; i < total; i++)
-   {
-      ulong ticket = HistoryDealGetTicket(i);
-
-      if(ticket == 0 ||
-         HistoryDealGetString(ticket, DEAL_SYMBOL) != ManagedSymbol() ||
-         (ulong)HistoryDealGetInteger(ticket, DEAL_MAGIC) != InpMagic)
-         continue;
-
-      dailyRealizedPL +=
-         HistoryDealGetDouble(ticket, DEAL_PROFIT)
-         + HistoryDealGetDouble(ticket, DEAL_SWAP)
-         + HistoryDealGetDouble(ticket, DEAL_COMMISSION)
-         + HistoryDealGetDouble(ticket, DEAL_FEE);
+double GetDailyRealizedPL() {
+   datetime now = TimeTradeServer(); MqlDateTime dt; TimeToStruct(now, dt);
+   dt.hour = 0; dt.min = 0; dt.sec = 0; datetime dayStart = StructToTime(dt);
+   double pl = 0.0;
+   if(HistorySelect(dayStart, now + 3600)) {
+      int total = HistoryDealsTotal();
+      for(int i = 0; i < total; i++) {
+         ulong deal = HistoryDealGetTicket(i);
+         if(deal == 0) continue;
+         if((ulong)HistoryDealGetInteger(deal, DEAL_MAGIC) != InpMagic) continue;
+         pl += HistoryDealGetDouble(deal, DEAL_PROFIT) + HistoryDealGetDouble(deal, DEAL_SWAP) + HistoryDealGetDouble(deal, DEAL_COMMISSION) + HistoryDealGetDouble(deal, DEAL_FEE);
+      }
    }
+   return pl;
 }
 
-void CheckNewDay()
-{
-   int today = GetServerDay();
-
-   if(today != currentDay)
-   {
-      currentDay = today;
-      dailyBasketsCount = 0;
-      dailyRealizedPL = 0.0;
-
-      SaveData();
-      RecalculateDailyStats();
+int GetDailyLosingTradesCount() {
+   datetime now = TimeTradeServer(); MqlDateTime dt; TimeToStruct(now, dt);
+   dt.hour = 0; dt.min = 0; dt.sec = 0; datetime dayStart = StructToTime(dt);
+   if(!HistorySelect(dayStart, now + 3600)) return 0;
+   ulong posIds[]; double posNets[]; bool posClosed[]; int count = 0; int total = HistoryDealsTotal();
+   for(int i = 0; i < total; i++) {
+      ulong deal = HistoryDealGetTicket(i); if(deal == 0) continue;
+      if((ulong)HistoryDealGetInteger(deal, DEAL_MAGIC) != InpMagic) continue;
+      ulong posId = (ulong)HistoryDealGetInteger(deal, DEAL_POSITION_ID); if(posId == 0) continue;
+      long entry = HistoryDealGetInteger(deal, DEAL_ENTRY);
+      double net = HistoryDealGetDouble(deal, DEAL_PROFIT) + HistoryDealGetDouble(deal, DEAL_SWAP) + HistoryDealGetDouble(deal, DEAL_COMMISSION) + HistoryDealGetDouble(deal, DEAL_FEE);
+      int idx = -1;
+      for(int j = 0; j < count; j++) { if(posIds[j] == posId) { idx = j; break; } }
+      if(idx == -1) {
+         idx = count; ArrayResize(posIds, count + 1); ArrayResize(posNets, count + 1); ArrayResize(posClosed, count + 1);
+         posIds[idx] = posId; posNets[idx] = 0.0; posClosed[idx] = false; count++;
+      }
+      posNets[idx] += net;
+      if(entry == DEAL_ENTRY_OUT || entry == DEAL_ENTRY_INOUT) posClosed[idx] = true;
    }
+   int losingTrades = 0;
+   for(int i = 0; i < count; i++) { if(posClosed[i] && posNets[i] < 0.0) losingTrades++; }
+   return losingTrades;
 }
 
-//====================== MARGIN & LOT VALIDATION =====================
-bool CheckMarginProtection(bool isBuy, double lot, string symbol)
-{
-   if(!InpUseMarginProtection)
-      return true;
+bool IsDailyLocked() { return (GetDailyLosingTradesCount() >= InpMaxDailyLosingTrades); }
 
-   MqlTick tick;
-
-   if(!SymbolInfoTick(symbol, tick))
-      return false;
-
-   ENUM_ORDER_TYPE orderType =
-      isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
-
-   double price = isBuy ? tick.ask : tick.bid;
-   double requiredMargin = 0.0;
-
-   if(!OrderCalcMargin(
-      orderType,
-      symbol,
-      lot,
-      price,
-      requiredMargin
-   ))
-      return false;
-
-   double currentFree =
-      AccountInfoDouble(ACCOUNT_MARGIN_FREE);
-
-   double currentMargin =
-      AccountInfoDouble(ACCOUNT_MARGIN);
-
-   double equity =
-      AccountInfoDouble(ACCOUNT_EQUITY);
-
-   double projectedFree = currentFree - requiredMargin;
-   double projectedMargin = currentMargin + requiredMargin;
-
-   double projectedLevel =
-      projectedMargin > 0.0
-      ? equity / projectedMargin * 100.0
-      : 0.0;
-
-   if(projectedFree < InpMinFreeMargin)
-      return false;
-
-   if(InpMinMarginLevel > 0.0 &&
-      projectedMargin > 0.0 &&
-      projectedLevel < InpMinMarginLevel)
-      return false;
-
-   return true;
+//====================== ATR =========================================
+double GetATRValue() {
+   if(atrHandle == INVALID_HANDLE) return 0.0;
+   double atr[1];
+   if(CopyBuffer(atrHandle, 0, 1, 1, atr) != 1) return 0.0;
+   if(!MathIsValidNumber(atr[0]) || atr[0] <= 0.0) return 0.0;
+   return atr[0];
 }
 
-bool ValidateLot(string symbol, double &lot)
-{
+//====================== SAFE LOT SIZE ===============================
+double CalculateLotSize(const string symbol, const ENUM_ORDER_TYPE orderType, const double entryPrice, const double slPrice) {
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   if(equity <= 0.0 || InpRiskPercent <= 0.0) return 0.0;
+   double riskAmount = equity * InpRiskPercent / 100.0;
    double minLot = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MIN);
    double maxLot = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MAX);
-   double step = SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP);
+   double step   = SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP);
+   if(minLot <= 0.0 || maxLot < minLot || step <= 0.0) return 0.0;
+   double lossOneLot = 0.0;
+   if(!OrderCalcProfit(orderType, symbol, 1.0, entryPrice, slPrice, lossOneLot)) return 0.0;
+   lossOneLot = MathAbs(lossOneLot);
+   if(lossOneLot <= 0.0) return 0.0;
+   double rawLot = riskAmount / lossOneLot;
+   if(rawLot < minLot) return 0.0;
+   double lot = MathFloor(rawLot / step) * step;
+   if(lot > maxLot) lot = MathFloor(maxLot / step) * step;
+   if(lot < minLot) return 0.0;
+   return NormalizeDouble(lot, VolumeDigits(symbol));
+}
 
-   if(step <= 0.0 ||
-      minLot <= 0.0 ||
-      maxLot <= 0.0 ||
-      InpLot < minLot ||
-      InpLot > maxLot)
-      return false;
-
-   double steps = MathRound(InpLot / step);
-   double normalized = steps * step;
-
-   if(MathAbs(normalized - InpLot) > 0.0000001)
-      return false;
-
-   lot = NormalizeDouble(normalized, VolumeDigits(symbol));
-
+bool CheckMarginProtection(const string symbol, const ENUM_ORDER_TYPE orderType, const double lot, const double price) {
+   if(!InpUseMarginProtection) return true;
+   double requiredMargin = 0.0;
+   if(!OrderCalcMargin(orderType, symbol, lot, price, requiredMargin)) return false;
+   double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+   double currentMargin = AccountInfoDouble(ACCOUNT_MARGIN);
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   if(freeMargin - requiredMargin < InpMinFreeMargin) return false;
+   double projectedMargin = currentMargin + requiredMargin;
+   if(InpMinMarginLevel > 0.0 && projectedMargin > 0.0) {
+      double projectedLevel = equity / projectedMargin * 100.0;
+      if(projectedLevel < InpMinMarginLevel) return false;
+   }
    return true;
 }
 
-//====================== CLOSE / DELETE ==============================
-void CloseAllManagedPositions()
-{
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
+//====================== NEWS FILTER =================================
+void GetNewsDisplayInfo(string &newsText, color &newsColor) {
+   newsText = "News: No blocking news"; newsColor = clrLightGray;
+   if(!InpUseNewsFilter) { newsText = "News: Filter OFF"; return; }
+   datetime now = TimeTradeServer(); datetime from = now - (InpNewsMinutesAfter * 60); datetime to = now + (24 * 3600);
+   MqlCalendarValue values[];
+   if(CalendarValueHistory(values, from, to) < 0) { newsText = "News: Unavailable"; newsColor = clrRed; return; }
+   string baseCur = SymbolInfoString(ManagedSymbol(), SYMBOL_CURRENCY_BASE); string quoteCur = SymbolInfoString(ManagedSymbol(), SYMBOL_CURRENCY_PROFIT);
+   if(InpNewsCurrencyOverride != "") { baseCur = InpNewsCurrencyOverride; quoteCur = InpNewsCurrencyOverride; }
+   datetime nearestTime = 0; bool isBlocked = false; string nearestEventName = ""; string nearestImpStr = "";
+   for(int i = 0; i < ArraySize(values); i++) {
+      MqlCalendarEvent event;
+      if(!CalendarEventById(values[i].event_id, event)) continue;
+      if((int)event.importance < InpMinNewsImportance) continue;
+      MqlCalendarCountry country;
+      if(!CalendarCountryById(event.country_id, country)) continue;
+      if(country.currency != baseCur && country.currency != quoteCur) continue;
+      datetime newsTime = values[i].time;
+      if(newsTime >= now - InpNewsMinutesAfter * 60 && newsTime <= now + InpNewsMinutesBefore * 60) isBlocked = true;
+      if(newsTime >= now - InpNewsMinutesAfter * 60 && (nearestTime == 0 || newsTime < nearestTime)) {
+         nearestTime = newsTime; nearestEventName = event.name; nearestImpStr = "Low";
+         if((int)event.importance == 2) nearestImpStr = "Med"; if((int)event.importance >= 3) nearestImpStr = "High";
+      }
+   }
+   if(nearestTime > 0) {
+      int diffMins = (int)((nearestTime - now) / 60);
+      if(isBlocked) { int unlockMins = (int)((nearestTime + InpNewsMinutesAfter * 60 - now) / 60); if(unlockMins < 0) unlockMins = 0; newsText = StringFormat("BLOCKED! Unlocks in %dm | %s", unlockMins, nearestEventName); newsColor = clrOrangeRed; }
+      else if(diffMins >= 0) { newsText = StringFormat("News: %s | %s | In %dm", nearestEventName, nearestImpStr, diffMins); }
+   }
+}
+
+bool IsNewsTimeBlocked() {
+   if(!InpUseNewsFilter) return false;
+   datetime now = TimeTradeServer(); datetime from = now - InpNewsMinutesAfter * 60; datetime to = now + InpNewsMinutesBefore * 60;
+   MqlCalendarValue values[];
+   if(CalendarValueHistory(values, from, to) < 0) return true;
+   string baseCur = SymbolInfoString(ManagedSymbol(), SYMBOL_CURRENCY_BASE); string quoteCur = SymbolInfoString(ManagedSymbol(), SYMBOL_CURRENCY_PROFIT);
+   if(InpNewsCurrencyOverride != "") { baseCur = InpNewsCurrencyOverride; quoteCur = InpNewsCurrencyOverride; }
+   for(int i = 0; i < ArraySize(values); i++) {
+      MqlCalendarEvent event;
+      if(!CalendarEventById(values[i].event_id, event)) continue;
+      if((int)event.importance < InpMinNewsImportance) continue;
+      MqlCalendarCountry country;
+      if(!CalendarCountryById(event.country_id, country)) continue;
+      if(country.currency == baseCur || country.currency == quoteCur) return true;
+   }
+   return false;
+}
+
+int GetSymbolSpreadLimit(const string symbol) {
+   string symUpper = symbol; StringToUpper(symUpper);
+   if(StringFind(symUpper, "XAU") >= 0 || StringFind(symUpper, "GOLD") >= 0) return InpSpreadGold;
+   if(StringFind(symUpper, "BTC") >= 0) return InpSpreadBTC;
+   return InpSpreadDefault;
+}
+
+//====================== INITIAL RISK STORAGE ========================
+string RiskKeyPrefix() { return "MTFR2_" + IntegerToString((long)InpMagic) + "_"; }
+string RiskKey(const ulong ticket) { return RiskKeyPrefix() + IntegerToString((long)ticket); }
+
+double GetInitialRisk(const ulong ticket, const double openPrice, const double currentSL, const double currentTP, const ENUM_POSITION_TYPE posType) {
+   string key = RiskKey(ticket);
+   if(GlobalVariableCheck(key)) {
+      double saved = GlobalVariableGet(key);
+      if(saved > 0.0 && MathIsValidNumber(saved)) return saved;
+   }
+   double risk = 0.0;
+   bool slOnLossSide = (currentSL > 0.0) && ((posType == POSITION_TYPE_BUY && currentSL < openPrice) || (posType == POSITION_TYPE_SELL && currentSL > openPrice));
+   if(slOnLossSide) risk = MathAbs(openPrice - currentSL);
+   else if(currentTP > 0.0 && InpRiskPercent > 0.0 && InpTPPercent > 0.0) risk = MathAbs(currentTP - openPrice) * InpRiskPercent / InpTPPercent;
+   if(risk > 0.0 && MathIsValidNumber(risk)) { GlobalVariableSet(key, risk); return risk; }
+   return 0.0;
+}
+
+void RegisterInitialRisks() {
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
       ulong ticket = PositionGetTicket(i);
-
-      if(ticket > 0 && IsManagedPosition())
-         trade.PositionClose(ticket);
+      if(ticket == 0 || !IsManagedPosition()) continue;
+      GetInitialRisk(ticket, PositionGetDouble(POSITION_PRICE_OPEN), PositionGetDouble(POSITION_SL), PositionGetDouble(POSITION_TP), (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE));
    }
 }
 
-void DeleteAllManagedPending()
-{
-   for(int i = OrdersTotal() - 1; i >= 0; i--)
-   {
-      ulong ticket = OrderGetTicket(i);
-
-      if(ticket > 0 && IsManagedOrder())
-         trade.OrderDelete(ticket);
+void CleanupInitialRisks() {
+   if(!TerminalInfoInteger(TERMINAL_CONNECTED)) return;
+   ulong now = GetTickCount64();
+   if(initTick != 0 && now - initTick < 60000) return;
+   if(lastRiskCleanTick != 0 && now - lastRiskCleanTick < 60000) return;
+   lastRiskCleanTick = now;
+   string prefixKey = RiskKeyPrefix();
+   int prefixLen = StringLen(prefixKey);
+   for(int i = GlobalVariablesTotal() - 1; i >= 0; i--) {
+      string name = GlobalVariableName(i);
+      if(StringFind(name, prefixKey) != 0) continue;
+      ulong ticket = (ulong)StringToInteger(StringSubstr(name, prefixLen));
+      if(ticket == 0 || !PositionSelectByTicket(ticket)) GlobalVariableDel(name);
    }
 }
 
-void CloseEverythingManaged()
-{
-   CloseAllManagedPositions();
-   DeleteAllManagedPending();
-}
+//====================== POSITION SL VISUAL LINES ====================
+string PosSLObjName(ulong ticket) { return POS_SL_PREFIX + IntegerToString((long)ticket); }
 
-void CloseAllAccountPositions()
-{
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
+void UpdatePositionSLLines() {
+   string sym = ManagedSymbol();
+   int digits = PriceDigits(sym);
+   double point = SymbolInfoDouble(sym, SYMBOL_POINT);
+
+   // Create/refresh visual SL line for each managed open position
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
       ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !IsManagedPosition()) continue;
+      double sl = PositionGetDouble(POSITION_SL);
+      string name = PosSLObjName(ticket);
+      if(sl <= 0.0) { ObjectDelete(0, name); continue; }
 
-      if(ticket > 0)
-         trade.PositionClose(ticket);
+      ENUM_POSITION_TYPE ptype = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+      color lineColor = (ptype == POSITION_TYPE_BUY) ? clrRed : clrOrange;
+
+      if(ObjectFind(0, name) < 0) {
+         ObjectCreate(0, name, OBJ_HLINE, 0, 0, sl);
+         ObjectSetInteger(0, name, OBJPROP_COLOR, lineColor);
+         ObjectSetInteger(0, name, OBJPROP_WIDTH, 2);
+         ObjectSetInteger(0, name, OBJPROP_STYLE, STYLE_SOLID);
+         ObjectSetInteger(0, name, OBJPROP_SELECTABLE, true);     // draggable
+         ObjectSetInteger(0, name, OBJPROP_SELECTED, false);
+         ObjectSetInteger(0, name, OBJPROP_HIDDEN, false);
+         ObjectSetInteger(0, name, OBJPROP_BACK, false);
+      }
+
+      // Sync price if BE/Trailing changed SL externally
+      double objPrice = ObjectGetDouble(0, name, OBJPROP_PRICE);
+      if(MathAbs(objPrice - sl) > point) ObjectSetDouble(0, name, OBJPROP_PRICE, sl);
+
+      ObjectSetString(0, name, OBJPROP_TEXT,
+         StringFormat("SL #%I64u  %s  (drag to move)", ticket, DoubleToString(sl, digits)));
+   }
+
+   // Cleanup orphan lines (positions closed)
+   for(int i = ObjectsTotal(0) - 1; i >= 0; i--) {
+      string name = ObjectName(0, i);
+      if(StringFind(name, POS_SL_PREFIX) != 0) continue;
+      ulong ticket = (ulong)StringToInteger(StringSubstr(name, StringLen(POS_SL_PREFIX)));
+      if(ticket == 0 || !PositionSelectByTicket(ticket) || PositionGetDouble(POSITION_SL) <= 0.0)
+         ObjectDelete(0, name);
    }
 }
 
-void DeleteAllAccountPending()
-{
-   for(int i = OrdersTotal() - 1; i >= 0; i--)
-   {
-      ulong ticket = OrderGetTicket(i);
+void HandlePositionSLDrag(string sparam) {
+   if(StringFind(sparam, POS_SL_PREFIX) != 0) return;
+   ulong ticket = (ulong)StringToInteger(StringSubstr(sparam, StringLen(POS_SL_PREFIX)));
+   if(ticket == 0 || !PositionSelectByTicket(ticket)) { ObjectDelete(0, sparam); return; }
 
-      if(ticket > 0)
-         trade.OrderDelete(ticket);
-   }
-}
+   string sym = PositionGetString(POSITION_SYMBOL);
+   if(sym != ManagedSymbol()) return;
 
-void ProcessAccountCloseAll()
-{
-   CloseAllAccountPositions();
-   DeleteAllAccountPending();
+   double newSL = ObjectGetDouble(0, sparam, OBJPROP_PRICE);
+   double currentTP = PositionGetDouble(POSITION_TP);
+   double actualSL = PositionGetDouble(POSITION_SL);
+   ENUM_POSITION_TYPE ptype = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+   double currentPrice = (ptype == POSITION_TYPE_BUY) ? SymbolInfoDouble(sym, SYMBOL_BID) : SymbolInfoDouble(sym, SYMBOL_ASK);
+   int digits = PriceDigits(sym);
+   double point = SymbolInfoDouble(sym, SYMBOL_POINT);
+   long stopsLevel = SymbolInfoInteger(sym, SYMBOL_TRADE_STOPS_LEVEL);
+   double minDist = stopsLevel * point;
 
-   if(!HasAnyAccountExposure())
-   {
-      accountClosePending = false;
-      SaveData();
-   }
-}
-
-//====================== OPEN TRADE ==================================
-void OpenTrade(const bool isBuy)
-{
-   if(accountClosePending)
-   {
-      Print("BLOCKED: Closing all pending");
-      return;
+   // Validate side
+   bool validSide = (ptype == POSITION_TYPE_BUY) ? (newSL < currentPrice) : (newSL > currentPrice);
+   if(!validSide) {
+      Print("SL move blocked (wrong side). Reset to ", actualSL);
+      ObjectSetDouble(0, sparam, OBJPROP_PRICE, actualSL);
+      ChartRedraw(); return;
    }
 
-   if(closingBasket)
-   {
-      Print("BLOCKED: Closing basket");
-      return;
+   // Validate min stop distance
+   if(MathAbs(currentPrice - newSL) < minDist) {
+      Print("SL move blocked (too close). minStop=", DoubleToString(minDist, digits));
+      ObjectSetDouble(0, sparam, OBJPROP_PRICE, actualSL);
+      ChartRedraw(); return;
    }
 
-   if(DailyLocked())
-   {
-      Print("BLOCKED: Daily locked");
-      return;
-   }
-
-   if(IsNewsTimeBlocked())
-   {
-      Print("BLOCKED: News filter");
-      return;
-   }
-
-   int direction = GetBasketDirection();
-
-   if(direction == 2 ||
-      (direction == 1 && !isBuy) ||
-      (direction == -1 && isBuy))
-      return;
-
-   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
-      !MQLInfoInteger(MQL_TRADE_ALLOWED))
-      return;
-
-   if(TotalExposure() >= InpMaxTrades)
-   {
-      Print("BLOCKED: Max trades");
-      return;
-   }
-
-   string symbol = ManagedSymbol();
-
-   if(!SymbolSelect(symbol, true))
-      return;
-
-   if(SymbolInfoInteger(symbol, SYMBOL_SPREAD) > InpMaxSpreadPoints)
-   {
-      Print("BLOCKED: Spread high");
-      return;
-   }
-
-   double lot = 0.0;
-
-   if(!ValidateLot(symbol, lot) ||
-      !CheckMarginProtection(isBuy, lot, symbol) ||
-      !CooldownPassed())
-      return;
+   newSL = NormalizeDouble(newSL, digits);
+   if(MathAbs(newSL - actualSL) < point) { ObjectSetDouble(0, sparam, OBJPROP_PRICE, actualSL); return; }
 
    trade.SetExpertMagicNumber(InpMagic);
    trade.SetDeviationInPoints(InpDeviation);
-   trade.SetTypeFillingBySymbol(symbol);
+   trade.SetAsyncMode(false);
 
-   bool ok = isBuy
-      ? trade.Buy(lot, symbol, 0, 0, 0, "Manual Basket BUY")
-      : trade.Sell(lot, symbol, 0, 0, 0, "Manual Basket SELL");
-
-   if(!ok)
-      Print("ORDER FAILED: ", trade.ResultRetcodeDescription());
-}
-
-//====================== CLOSE BEST ==================================
-// Only closes a trade if its NET PROFIT is positive (> 0)
-void CloseMostProfitable()
-{
-   if(closingBasket || accountClosePending)
-      return;
-
-   ulong bestTicket = 0;
-   double bestNetProfit = 0.0; // <--- Changed from -999999.0 to 0.0
-
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
-      ulong ticket = PositionGetTicket(i);
-
-      if(ticket == 0 || !IsManagedPosition())
-         continue;
-
-      double comm = GetPositionEntryCommission(ticket) * 2.0;
-
-      double net =
-         PositionGetDouble(POSITION_PROFIT)
-         + PositionGetDouble(POSITION_SWAP)
-         - comm;
-
-      // Only consider trades in profit
-      if(net > bestNetProfit)
-      {
-         bestNetProfit = net;
-         bestTicket = ticket;
-      }
+   if(trade.PositionModify(ticket, newSL, currentTP))
+      Print("SL moved to ", newSL, " | Ticket=", ticket);
+   else {
+      Print("SL modify FAILED: ", trade.ResultRetcodeDescription());
+      ObjectSetDouble(0, sparam, OBJPROP_PRICE, actualSL);
    }
-
-   if(bestTicket != 0 && CooldownPassed())
-   {
-      trade.PositionClose(bestTicket);
-   }
-   else if(bestTicket == 0)
-   {
-      Print("CLOSE BEST BLOCKED: No profitable trades to close.");
-   }
-}
-
-//====================== BASKET MANAGEMENT ==========================
-void ManageBasket()
-{
-   CheckNewDay();
-
-   if(accountClosePending)
-   {
-      ProcessAccountCloseAll();
-      return;
-   }
-
-   if(DailyLocked())
-   {
-      if(CountPositions() > 0)
-      {
-         Print(
-            "DAILY LOSS LIMIT REACHED ($",
-            InpMaxDailyLoss,
-            "). Closing Basket."
-         );
-
-         ResetTrail();
-         closingBasket = true;
-         SaveData();
-         CloseEverythingManaged();
-      }
-
-      return;
-   }
-
-   if(closingBasket)
-   {
-      ResetTrail();
-      CloseEverythingManaged();
-
-      if(!HasExposure())
-      {
-         closingBasket = false;
-         SaveData();
-      }
-
-      return;
-   }
-
-   if(CountPositions() == 0)
-   {
-      if(trailActive || trailPeak != 0.0)
-         ResetTrail();
-
-      return;
-   }
-
-   double profit = BasketNetProfit();
-
-   if(profit <= -InpMaxBasketLoss)
-   {
-      Print(
-         "Basket Max Loss Reached ($",
-         InpMaxBasketLoss,
-         "). Closing Basket."
-      );
-
-      ResetTrail();
-      closingBasket = true;
-      SaveData();
-      CloseEverythingManaged();
-
-      return;
-   }
-
-   if(InpUseTrailing)
-   {
-      if(!trailActive && profit >= InpBasketTP)
-      {
-         trailActive = true;
-         trailPeak = profit;
-         SaveData();
-      }
-
-      if(trailActive)
-      {
-         if(profit > trailPeak)
-         {
-            trailPeak = profit;
-            SaveData();
-         }
-
-         if(profit <= trailPeak - InpTrailDistance)
-         {
-            trailActive = false;
-            trailPeak = 0.0;
-            closingBasket = true;
-            SaveData();
-            CloseEverythingManaged();
-
-            return;
-         }
-
-         return;
-      }
-   }
-   else if(profit >= InpBasketTP)
-   {
-      closingBasket = true;
-      SaveData();
-      CloseEverythingManaged();
-
-      return;
-   }
-}
-
-//====================== UI HELPERS ==================================
-void CreateLabel(
-   string name,
-   string text,
-   int x,
-   int y,
-   color clr,
-   int fontSize,
-   int corner = CORNER_LEFT_UPPER,
-   int anchor = ANCHOR_LEFT_UPPER
-)
-{
-   ObjectDelete(0, name);
-   ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
-
-   ObjectSetInteger(0, name, OBJPROP_CORNER, corner);
-   ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
-
-   ObjectSetString(0, name, OBJPROP_TEXT, text);
-   ObjectSetString(0, name, OBJPROP_FONT, "Arial");
-
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-}
-
-void CreateButton(
-   string name,
-   string caption,
-   int x,
-   int y,
-   int width,
-   int height,
-   color bg,
-   color borderClr,
-   int fontSize = 10
-)
-{
-   ObjectDelete(0, name);
-   ObjectCreate(0, name, OBJ_BUTTON, 0, 0, 0);
-
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-   ObjectSetInteger(0, name, OBJPROP_XSIZE, width);
-   ObjectSetInteger(0, name, OBJPROP_YSIZE, height);
-
-   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
-   ObjectSetInteger(0, name, OBJPROP_BORDER_COLOR, borderClr);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, clrWhite);
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
-
-   ObjectSetString(0, name, OBJPROP_FONT, "Arial Bold");
-   ObjectSetString(0, name, OBJPROP_TEXT, caption);
-
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_SELECTED, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-}
-
-void CreateRectLabel(
-   string name,
-   int x,
-   int y,
-   int width,
-   int height,
-   color bg,
-   int corner = CORNER_LEFT_UPPER
-)
-{
-   ObjectDelete(0, name);
-   ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-
-   ObjectSetInteger(0, name, OBJPROP_CORNER, corner);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-   ObjectSetInteger(0, name, OBJPROP_XSIZE, width);
-   ObjectSetInteger(0, name, OBJPROP_YSIZE, height);
-
-   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
-   ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, clrGray);
-   ObjectSetInteger(0, name, OBJPROP_WIDTH, 1);
-
-   ObjectSetInteger(0, name, OBJPROP_BACK, false);
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, true);
-   ObjectSetInteger(0, name, OBJPROP_SELECTED, true);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, false);
-}
-
-//====================== UI CREATION & REDRAW ========================
-void RedrawButtonPanel()
-{
-   ObjectSetInteger(
-      0, BTN_PANEL_BG, OBJPROP_XDISTANCE, btnPanelX
-   );
-
-   ObjectSetInteger(
-      0, BTN_PANEL_BG, OBJPROP_YDISTANCE, btnPanelY
-   );
-
-   ObjectSetInteger(
-      0, BUY_BUTTON, OBJPROP_XDISTANCE, btnPanelX + 10
-   );
-
-   ObjectSetInteger(
-      0, BUY_BUTTON, OBJPROP_YDISTANCE, btnPanelY + 10
-   );
-
-   ObjectSetInteger(
-      0, SELL_BUTTON, OBJPROP_XDISTANCE, btnPanelX + 185
-   );
-
-   ObjectSetInteger(
-      0, SELL_BUTTON, OBJPROP_YDISTANCE, btnPanelY + 10
-   );
-
-   ObjectSetInteger(
-      0, CLOSEBEST_BUTTON, OBJPROP_XDISTANCE, btnPanelX + 10
-   );
-
-   ObjectSetInteger(
-      0, CLOSEBEST_BUTTON, OBJPROP_YDISTANCE, btnPanelY + 60
-   );
-
-   ObjectSetInteger(
-      0, CLOSEALL_BUTTON, OBJPROP_XDISTANCE, btnPanelX + 185
-   );
-
-   ObjectSetInteger(
-      0, CLOSEALL_BUTTON, OBJPROP_YDISTANCE, btnPanelY + 60
-   );
-
-   ObjectSetInteger(
-      0, LBL_DAILY_BG, OBJPROP_XDISTANCE, btnPanelX + 10
-   );
-
-   ObjectSetInteger(
-      0, LBL_DAILY_BG, OBJPROP_YDISTANCE, btnPanelY + 105
-   );
-
-   ObjectSetInteger(
-      0, LBL_DAILY_TEXT,
-      OBJPROP_XDISTANCE,
-      btnPanelX + 10 + 170
-   );
-
-   ObjectSetInteger(
-      0, LBL_DAILY_TEXT,
-      OBJPROP_YDISTANCE,
-      btnPanelY + 116
-   );
-}
-
-void RedrawInfoPanel()
-{
-   int infoHeight = (infoRowHeight * 6) + 40;
-   int infoWidth = infoPanelWidth;
-
-   ObjectSetInteger(
-      0, INFO_PANEL_BG, OBJPROP_XDISTANCE, infoPanelX
-   );
-
-   ObjectSetInteger(
-      0, INFO_PANEL_BG, OBJPROP_YDISTANCE, infoPanelY
-   );
-
-   ObjectSetInteger(
-      0, INFO_PANEL_BG, OBJPROP_XSIZE, infoWidth
-   );
-
-   ObjectSetInteger(
-      0, INFO_PANEL_BG, OBJPROP_YSIZE, infoHeight
-   );
-
-   int px = infoPanelX + infoWidth - 70;
-   int py = infoPanelY + 10;
-
-   ObjectSetInteger(
-      0, BTN_MINUS, OBJPROP_XDISTANCE, px
-   );
-
-   ObjectSetInteger(
-      0, BTN_MINUS, OBJPROP_YDISTANCE, py
-   );
-
-   ObjectSetInteger(
-      0, BTN_PLUS, OBJPROP_XDISTANCE, px + 30
-   );
-
-   ObjectSetInteger(
-      0, BTN_PLUS, OBJPROP_YDISTANCE, py
-   );
-
-   int x = infoPanelX + 15;
-   int y = infoPanelY + 15;
-
-   ObjectSetInteger(
-      0, LBL_STATUS, OBJPROP_XDISTANCE, x
-   );
-
-   ObjectSetInteger(
-      0, LBL_STATUS, OBJPROP_YDISTANCE, y
-   );
-
-   ObjectSetInteger(
-      0, LBL_NEWS, OBJPROP_XDISTANCE, x
-   );
-
-   ObjectSetInteger(
-      0, LBL_NEWS, OBJPROP_YDISTANCE, y += infoRowHeight
-   );
-
-   ObjectSetInteger(
-      0, LBL_BALANCE, OBJPROP_XDISTANCE, x
-   );
-
-   ObjectSetInteger(
-      0, LBL_BALANCE, OBJPROP_YDISTANCE, y += infoRowHeight
-   );
-
-   ObjectSetInteger(
-      0, LBL_EQUITY, OBJPROP_XDISTANCE, x
-   );
-
-   ObjectSetInteger(
-      0, LBL_EQUITY, OBJPROP_YDISTANCE, y += infoRowHeight
-   );
-
-   ObjectSetInteger(
-      0, LBL_AVGBUY, OBJPROP_XDISTANCE, x
-   );
-
-   ObjectSetInteger(
-      0, LBL_AVGBUY, OBJPROP_YDISTANCE, y += infoRowHeight + 5
-   );
-
-   ObjectSetInteger(
-      0, LBL_AVGSELL, OBJPROP_XDISTANCE, x
-   );
-
-   ObjectSetInteger(
-      0, LBL_AVGSELL, OBJPROP_YDISTANCE, y += infoRowHeight
-   );
-}
-
-void RedrawHistoryPanel()
-{
-   ObjectSetInteger(
-      0, HIST_PANEL_BG, OBJPROP_XDISTANCE, histPanelX
-   );
-
-   ObjectSetInteger(
-      0, HIST_PANEL_BG, OBJPROP_YDISTANCE, histPanelY
-   );
-
-   int centerX = histPanelX + (histWidth / 2);
-   int hy = histPanelY + 10;
-
-   for(int i = 0; i < histMaxItems; i++)
-   {
-      ObjectSetInteger(
-         0, HIST_LBL[i], OBJPROP_XDISTANCE, centerX
-      );
-
-      ObjectSetInteger(
-         0, HIST_LBL[i], OBJPROP_YDISTANCE, hy
-      );
-
-      hy += histRowHeight;
-   }
-}
-
-void CreatePanel()
-{
-   CreateRectLabel(
-      BTN_PANEL_BG,
-      btnPanelX,
-      btnPanelY,
-      360,
-      135,
-      C'25,25,25'
-   );
-
-   string lotText =
-      DoubleToString(InpLot, VolumeDigits(ManagedSymbol()));
-
-   CreateButton(
-      BUY_BUTTON,
-      "BUY (0) " + lotText + " ▲",
-      0, 0, 165, 42,
-      C'0,200,83',
-      C'0,255,120',
-      12
-   );
-
-   CreateButton(
-      SELL_BUTTON,
-      "SELL (0) " + lotText + " ▼",
-      0, 0, 165, 42,
-      C'211,47,47',
-      C'255,80,80',
-      12
-   );
-
-   CreateButton(
-      CLOSEBEST_BUTTON,
-      "CLOSE BEST (0.00) ★",
-      0, 0, 165, 40,
-      C'25,118,210',
-      C'80,160,255',
-      11
-   );
-
-   CreateButton(
-      CLOSEALL_BUTTON,
-      "CLOSE ALL (0.00) ✖",
-      0, 0, 165, 40,
-      C'230,81,0',
-      C'255,140,0',
-      11
-   );
-
-   CreateRectLabel(
-      LBL_DAILY_BG,
-      btnPanelX + 10,
-      btnPanelY + 105,
-      340,
-      22,
-      clrDimGray
-   );
-
-   CreateLabel(
-      LBL_DAILY_TEXT,
-      "Daily P/L: 0.00 | Max Loss: -40.00",
-      btnPanelX + 180,
-      btnPanelY + 116,
-      clrWhite,
-      9,
-      CORNER_LEFT_UPPER,
-      ANCHOR_CENTER
-   );
-
-   RedrawButtonPanel();
-
-   CreateRectLabel(
-      INFO_PANEL_BG,
-      infoPanelX,
-      infoPanelY,
-      infoPanelWidth,
-      (infoRowHeight * 6) + 40,
-      C'15,15,15'
-   );
-
-   CreateButton(
-      BTN_MINUS, " - ",
-      0, 0, 25, 25,
-      clrDimGray, clrGray, 12
-   );
-
-   CreateButton(
-      BTN_PLUS, " + ",
-      0, 0, 25, 25,
-      clrDimGray, clrGray, 12
-   );
-
-   CreateLabel(
-      LBL_STATUS, "Status: ACTIVE",
-      0, 0, clrLimeGreen, infoFontSize
-   );
-
-   CreateLabel(
-      LBL_NEWS, "News: No blocking news",
-      0, 0, clrLightGray, infoFontSize
-   );
-
-   CreateLabel(
-      LBL_BALANCE, "Balance: --",
-      0, 0, clrLightGray, infoFontSize
-   );
-
-   CreateLabel(
-      LBL_EQUITY, "Equity: --",
-      0, 0, clrLightGray, infoFontSize
-   );
-
-   CreateLabel(
-      LBL_AVGBUY, "Average BUY Price: --",
-      0, 0, clrLightGray, infoFontSize
-   );
-
-   CreateLabel(
-      LBL_AVGSELL, "Average SELL Price: --",
-      0, 0, clrLightGray, infoFontSize
-   );
-
-   RedrawInfoPanel();
-
-   int totalHistHeight = (histMaxItems * histRowHeight) + 20;
-
-   CreateRectLabel(
-      HIST_PANEL_BG,
-      histPanelX,
-      histPanelY,
-      histWidth,
-      totalHistHeight,
-      C'15,15,15',
-      CORNER_LEFT_UPPER
-   );
-
-   for(int i = 0; i < histMaxItems; i++)
-   {
-      HIST_LBL[i] =
-         "MBM_HIST_LBL_" + IntegerToString(i);
-
-      CreateLabel(
-         HIST_LBL[i],
-         "",
-         0,
-         0,
-         clrWhite,
-         9,
-         CORNER_LEFT_UPPER,
-         ANCHOR_CENTER
-      );
-   }
-
-   RedrawHistoryPanel();
    ChartRedraw();
 }
 
-//====================== SMART DYNAMIC BUTTONS =======================
-void UpdateButtonsDynamic()
-{
-   string lotText =
-      DoubleToString(InpLot, VolumeDigits(ManagedSymbol()));
+//====================== TRADE MANAGEMENT ============================
+void LogModifyFail(const string what, const ulong ticket) {
+   ulong now = GetTickCount64();
+   if(lastModifyLogTick != 0 && now - lastModifyLogTick < 5000) return;
+   lastModifyLogTick = now;
+   Print(what, " FAILED | Ticket=", ticket, " | ", trade.ResultRetcodeDescription(), " | Retcode=", trade.ResultRetcode());
+}
 
-   int dir = GetBasketDirection();
-   bool isLocked = DailyLocked();
-   int posCount = CountPositions();
-
-   string curr = AccountCurrency();
-
-   double netBest = GetBestNetProfit();
-
-   string bestStr = StringFormat("%.2f", netBest);
-
-   if(netBest > 0)
-      bestStr = "+" + bestStr;
-
-   ObjectSetString(
-      0,
-      CLOSEBEST_BUTTON,
-      OBJPROP_TEXT,
-      "CLOSE BEST (" + bestStr + ") ★"
-   );
-
-   double netTotal = BasketNetProfit();
-
-   string plStr = StringFormat("%.2f", netTotal);
-
-   if(netTotal > 0)
-      plStr = "+" + plStr;
-
-   ObjectSetString(
-      0,
-      CLOSEALL_BUTTON,
-      OBJPROP_TEXT,
-      "CLOSE ALL (" + plStr + ") ✖"
-   );
-
-   if(netTotal >= 0)
-   {
-      ObjectSetInteger(
-         0, CLOSEALL_BUTTON, OBJPROP_BGCOLOR, C'0,200,83'
-      );
-
-      ObjectSetInteger(
-         0, CLOSEALL_BUTTON, OBJPROP_BORDER_COLOR, C'0,255,120'
-      );
-   }
-   else
-   {
-      ObjectSetInteger(
-         0, CLOSEALL_BUTTON, OBJPROP_BGCOLOR, C'211,47,47'
-      );
-
-      ObjectSetInteger(
-         0, CLOSEALL_BUTTON, OBJPROP_BORDER_COLOR, C'255,80,80'
-      );
-   }
-
-   double currentDailyPL = dailyRealizedPL + netTotal;
-
-   string dailyText = StringFormat(
-      "Daily P/L: %s%.2f %s | Max Loss: -%.2f",
-      (currentDailyPL >= 0 ? "+" : ""),
-      currentDailyPL,
-      curr,
-      InpMaxDailyLoss
-   );
-
-   ObjectSetString(
-      0, LBL_DAILY_TEXT, OBJPROP_TEXT, dailyText
-   );
-
-   if(currentDailyPL >= 0)
-   {
-      ObjectSetInteger(
-         0, LBL_DAILY_BG, OBJPROP_BGCOLOR, C'0,200,83'
-      );
-
-      ObjectSetInteger(
-         0, LBL_DAILY_BG, OBJPROP_COLOR, C'0,255,120'
-      );
-   }
-   else
-   {
-      ObjectSetInteger(
-         0, LBL_DAILY_BG, OBJPROP_BGCOLOR, C'211,47,47'
-      );
-
-      ObjectSetInteger(
-         0, LBL_DAILY_BG, OBJPROP_COLOR, C'255,80,80'
-      );
-   }
-
-   if(isLocked)
-   {
-      ObjectSetString(
-         0, BUY_BUTTON, OBJPROP_TEXT, "DAILY LOCKED"
-      );
-
-      ObjectSetInteger(
-         0, BUY_BUTTON, OBJPROP_BGCOLOR, clrDimGray
-      );
-
-      ObjectSetInteger(
-         0, BUY_BUTTON, OBJPROP_BORDER_COLOR, clrGray
-      );
-
-      ObjectSetString(
-         0, SELL_BUTTON, OBJPROP_TEXT, "DAILY LOCKED"
-      );
-
-      ObjectSetInteger(
-         0, SELL_BUTTON, OBJPROP_BGCOLOR, clrDimGray
-      );
-
-      ObjectSetInteger(
-         0, SELL_BUTTON, OBJPROP_BORDER_COLOR, clrGray
-      );
-
-      return;
-   }
-
-   if(TotalExposure() >= InpMaxTrades && dir != 0)
-   {
-      ObjectSetString(
-         0, BUY_BUTTON, OBJPROP_TEXT, "MAX TRADES"
-      );
-
-      ObjectSetInteger(
-         0, BUY_BUTTON, OBJPROP_BGCOLOR, clrDimGray
-      );
-
-      ObjectSetInteger(
-         0, BUY_BUTTON, OBJPROP_BORDER_COLOR, clrGray
-      );
-
-      ObjectSetString(
-         0, SELL_BUTTON, OBJPROP_TEXT, "MAX TRADES"
-      );
-
-      ObjectSetInteger(
-         0, SELL_BUTTON, OBJPROP_BGCOLOR, clrDimGray
-      );
-
-      ObjectSetInteger(
-         0, SELL_BUTTON, OBJPROP_BORDER_COLOR, clrGray
-      );
-
-      return;
-   }
-
-   if(dir == 1)
-   {
-      ObjectSetString(
-         0,
-         BUY_BUTTON,
-         OBJPROP_TEXT,
-         "BUY (" + IntegerToString(posCount) + ") " + lotText + " ▲"
-      );
-
-      ObjectSetInteger(
-         0, BUY_BUTTON, OBJPROP_BGCOLOR, C'0,200,83'
-      );
-
-      ObjectSetInteger(
-         0, BUY_BUTTON, OBJPROP_BORDER_COLOR, C'0,255,120'
-      );
-
-      ObjectSetString(
-         0, SELL_BUTTON, OBJPROP_TEXT, "SELL DISABLED"
-      );
-
-      ObjectSetInteger(
-         0, SELL_BUTTON, OBJPROP_BGCOLOR, clrDimGray
-      );
-
-      ObjectSetInteger(
-         0, SELL_BUTTON, OBJPROP_BORDER_COLOR, clrGray
-      );
-   }
-   else if(dir == -1)
-   {
-      ObjectSetString(
-         0, BUY_BUTTON, OBJPROP_TEXT, "BUY DISABLED"
-      );
-
-      ObjectSetInteger(
-         0, BUY_BUTTON, OBJPROP_BGCOLOR, clrDimGray
-      );
-
-      ObjectSetInteger(
-         0, BUY_BUTTON, OBJPROP_BORDER_COLOR, clrGray
-      );
-
-      ObjectSetString(
-         0,
-         SELL_BUTTON,
-         OBJPROP_TEXT,
-         "SELL (" + IntegerToString(posCount) + ") " + lotText + " ▼"
-      );
-
-      ObjectSetInteger(
-         0, SELL_BUTTON, OBJPROP_BGCOLOR, C'211,47,47'
-      );
-
-      ObjectSetInteger(
-         0, SELL_BUTTON, OBJPROP_BORDER_COLOR, C'255,80,80'
-      );
-   }
-   else
-   {
-      ObjectSetString(
-         0,
-         BUY_BUTTON,
-         OBJPROP_TEXT,
-         "BUY (0) " + lotText + " ▲"
-      );
-
-      ObjectSetInteger(
-         0, BUY_BUTTON, OBJPROP_BGCOLOR, C'0,200,83'
-      );
-
-      ObjectSetInteger(
-         0, BUY_BUTTON, OBJPROP_BORDER_COLOR, C'0,255,120'
-      );
-
-      ObjectSetString(
-         0,
-         SELL_BUTTON,
-         OBJPROP_TEXT,
-         "SELL (0) " + lotText + " ▼"
-      );
-
-      ObjectSetInteger(
-         0, SELL_BUTTON, OBJPROP_BGCOLOR, C'211,47,47'
-      );
-
-      ObjectSetInteger(
-         0, SELL_BUTTON, OBJPROP_BORDER_COLOR, C'255,80,80'
-      );
+void ManageOpenPositions() {
+   UpdatePositionSLLines();
+   if(!InpUseBreakEven && !InpUseTrailingStop) return;
+   double atrVal = GetATRValue(); if(atrVal <= 0) return;
+   int digits = PriceDigits(ManagedSymbol());
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !IsManagedPosition()) continue;
+      if(PositionGetString(POSITION_SYMBOL) != ManagedSymbol()) continue;
+      double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
+      double currentSL = PositionGetDouble(POSITION_SL);
+      double currentTP = PositionGetDouble(POSITION_TP);
+      ENUM_POSITION_TYPE posType = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+      double initialRisk = GetInitialRisk(ticket, openPrice, currentSL, currentTP, posType);
+      if(initialRisk <= 0.0) continue;
+      double currentPrice = (posType == POSITION_TYPE_BUY) ? SymbolInfoDouble(ManagedSymbol(), SYMBOL_BID) : SymbolInfoDouble(ManagedSymbol(), SYMBOL_ASK);
+      double profitDist = (posType == POSITION_TYPE_BUY) ? (currentPrice - openPrice) : (openPrice - currentPrice);
+      double rMultiple = profitDist / initialRisk;
+      if(InpUseBreakEven && rMultiple >= InpBreakEvenTriggerR) {
+         double bePrice = openPrice;
+         if(posType == POSITION_TYPE_BUY) {
+            bePrice += InpBreakEvenOffsetPts * SymbolInfoDouble(ManagedSymbol(), SYMBOL_POINT);
+            bePrice = NormalizeDouble(bePrice, digits);
+            if(currentSL < bePrice && bePrice < currentPrice) { if(trade.PositionModify(ticket, bePrice, currentTP)) Print("BE set ", ticket); else LogModifyFail("BE", ticket); }
+         } else if(posType == POSITION_TYPE_SELL) {
+            bePrice -= InpBreakEvenOffsetPts * SymbolInfoDouble(ManagedSymbol(), SYMBOL_POINT);
+            bePrice = NormalizeDouble(bePrice, digits);
+            if((currentSL > bePrice || currentSL == 0) && bePrice > currentPrice) { if(trade.PositionModify(ticket, bePrice, currentTP)) Print("BE set ", ticket); else LogModifyFail("BE", ticket); }
+         }
+      }
+      if(InpUseTrailingStop && rMultiple >= InpTrailingTriggerR) {
+         double trailDist = atrVal * InpTrailingAtrMultiplier;
+         if(posType == POSITION_TYPE_BUY) {
+            double newSL = NormalizeDouble(currentPrice - trailDist, digits);
+            if(newSL > currentSL && newSL < currentPrice) { if(trade.PositionModify(ticket, newSL, currentTP)) Print("Trail ", ticket); else LogModifyFail("Trail", ticket); }
+         } else if(posType == POSITION_TYPE_SELL) {
+            double newSL = NormalizeDouble(currentPrice + trailDist, digits);
+            if((newSL < currentSL || currentSL == 0) && newSL > currentPrice) { if(trade.PositionModify(ticket, newSL, currentTP)) Print("Trail ", ticket); else LogModifyFail("Trail", ticket); }
+         }
+      }
    }
 }
 
-//====================== IMPROVED MTF EMA DASHBOARD ==================
-
-// Checks whether EMA indicator data is ready and valid.
-// Uses the last fully closed candle: shift 1.
-bool MTF_GetTrend(int index)
-{
-   if(index < 0 || index >= MTF_TF_COUNT)
-      return false;
-
-   int fastHandle = mtfEmaFastHandles[index];
-   int slowHandle = mtfEmaSlowHandles[index];
-
-   if(fastHandle == INVALID_HANDLE ||
-      slowHandle == INVALID_HANDLE)
-      return false;
-
-   // Check that enough chart history exists.
-   int requiredBars = MTF_EMA_Slow_Period + 2;
-
-   int availableBars = Bars(
-      ManagedSymbol(),
-      mtfTFs[index]
-   );
-
-   if(availableBars < requiredBars)
-      return false;
-
-   // Check whether indicator buffers have been calculated.
-   int fastCalculated = BarsCalculated(fastHandle);
-   int slowCalculated = BarsCalculated(slowHandle);
-
-   if(fastCalculated < MTF_EMA_Fast_Period + 2 ||
-      slowCalculated < MTF_EMA_Slow_Period + 2)
-      return false;
-
-   // Read the last completed candle's EMA values.
-   double fastBuf[];
-   double slowBuf[];
-
-   ArraySetAsSeries(fastBuf, true);
-   ArraySetAsSeries(slowBuf, true);
-
-   ResetLastError();
-
-   int fastCopied = CopyBuffer(
-      fastHandle,
-      0,
-      1,
-      1,
-      fastBuf
-   );
-
-   if(fastCopied != 1)
-      return false;
-
-   int slowCopied = CopyBuffer(
-      slowHandle,
-      0,
-      1,
-      1,
-      slowBuf
-   );
-
-   if(slowCopied != 1)
-      return false;
-
-   double fastEMA = fastBuf[0];
-   double slowEMA = slowBuf[0];
-
-   // Reject invalid or empty indicator values.
-   if(fastEMA == EMPTY_VALUE ||
-      slowEMA == EMPTY_VALUE ||
-      !MathIsValidNumber(fastEMA) ||
-      !MathIsValidNumber(slowEMA) ||
-      fastEMA <= 0.0 ||
-      slowEMA <= 0.0)
-      return false;
-
-   // Read the close price of the same completed candle.
-   double closePrice = iClose(
-      ManagedSymbol(),
-      mtfTFs[index],
-      1
-   );
-
-   if(closePrice <= 0.0 ||
-      closePrice == EMPTY_VALUE ||
-      !MathIsValidNumber(closePrice))
-      return false;
-
-   mtfTrends[index].emaFast = fastEMA;
-   mtfTrends[index].emaSlow = slowEMA;
-   mtfTrends[index].price = closePrice;
-
-   // Original trend calculation is preserved.
-   if(fastEMA > slowEMA && closePrice > fastEMA)
-   {
-      mtfTrends[index].trend = 1;
-      mtfTrends[index].trendColor = MTF_Color_Bullish;
+//====================== PENDING FLOW ================================
+void UpdatePendingLines() {
+   string symbol = ManagedSymbol();
+   int digits = PriceDigits(symbol);
+   if(pendingDir == 0) {
+      ObjectDelete(0, PENDING_SL_LINE); ObjectDelete(0, PENDING_TP_LINE); ObjectDelete(0, PENDING_ENTRY_LINE);
+      return;
    }
-   else if(fastEMA < slowEMA && closePrice < fastEMA)
-   {
-      mtfTrends[index].trend = -1;
-      mtfTrends[index].trendColor = MTF_Color_Bearish;
+   // SL line (draggable)
+   if(ObjectFind(0, PENDING_SL_LINE) < 0) {
+      ObjectCreate(0, PENDING_SL_LINE, OBJ_HLINE, 0, 0, pending_sl_price);
+      ObjectSetInteger(0, PENDING_SL_LINE, OBJPROP_COLOR, clrRed);
+      ObjectSetInteger(0, PENDING_SL_LINE, OBJPROP_WIDTH, 2);
+      ObjectSetInteger(0, PENDING_SL_LINE, OBJPROP_STYLE, STYLE_SOLID);
+      ObjectSetInteger(0, PENDING_SL_LINE, OBJPROP_SELECTABLE, true);
+      ObjectSetInteger(0, PENDING_SL_LINE, OBJPROP_SELECTED, false);
+      ObjectSetInteger(0, PENDING_SL_LINE, OBJPROP_HIDDEN, false);
+      ObjectSetInteger(0, PENDING_SL_LINE, OBJPROP_BACK, false);
    }
-   else
-   {
-      mtfTrends[index].trend = 0;
-      mtfTrends[index].trendColor = MTF_Color_Neutral;
+   ObjectSetDouble(0, PENDING_SL_LINE, OBJPROP_PRICE, pending_sl_price);
+   ObjectSetString(0, PENDING_SL_LINE, OBJPROP_TEXT, "SL drag -> " + DoubleToString(pending_sl_price, digits));
+   // TP line
+   if(pending_tp_price > 0) {
+      if(ObjectFind(0, PENDING_TP_LINE) < 0) {
+         ObjectCreate(0, PENDING_TP_LINE, OBJ_HLINE, 0, 0, pending_tp_price);
+         ObjectSetInteger(0, PENDING_TP_LINE, OBJPROP_COLOR, clrLimeGreen);
+         ObjectSetInteger(0, PENDING_TP_LINE, OBJPROP_WIDTH, 2);
+         ObjectSetInteger(0, PENDING_TP_LINE, OBJPROP_STYLE, STYLE_DOT);
+         ObjectSetInteger(0, PENDING_TP_LINE, OBJPROP_SELECTABLE, false);
+      }
+      ObjectSetDouble(0, PENDING_TP_LINE, OBJPROP_PRICE, pending_tp_price);
+      ObjectSetString(0, PENDING_TP_LINE, OBJPROP_TEXT, StringFormat("TP %.1f%% -> %s", InpTPPercent, DoubleToString(pending_tp_price, digits)));
+   } else ObjectDelete(0, PENDING_TP_LINE);
+   // Entry line
+   if(pending_entry_price > 0) {
+      if(ObjectFind(0, PENDING_ENTRY_LINE) < 0) {
+         ObjectCreate(0, PENDING_ENTRY_LINE, OBJ_HLINE, 0, 0, pending_entry_price);
+         ObjectSetInteger(0, PENDING_ENTRY_LINE, OBJPROP_COLOR, clrGray);
+         ObjectSetInteger(0, PENDING_ENTRY_LINE, OBJPROP_WIDTH, 1);
+         ObjectSetInteger(0, PENDING_ENTRY_LINE, OBJPROP_STYLE, STYLE_DASH);
+         ObjectSetInteger(0, PENDING_ENTRY_LINE, OBJPROP_SELECTABLE, false);
+      }
+      ObjectSetDouble(0, PENDING_ENTRY_LINE, OBJPROP_PRICE, pending_entry_price);
+      ObjectSetString(0, PENDING_ENTRY_LINE, OBJPROP_TEXT, "Entry " + DoubleToString(pending_entry_price, digits));
+   }
+}
+
+void RecalculatePending() {
+   if(pendingDir == 0) return;
+   string symbol = ManagedSymbol();
+   int digits = PriceDigits(symbol);
+   double entryPrice = (pendingDir > 0) ? SymbolInfoDouble(symbol, SYMBOL_ASK) : SymbolInfoDouble(symbol, SYMBOL_BID);
+   if(entryPrice <= 0.0) return;
+   pending_entry_price = NormalizeDouble(entryPrice, digits);
+   bool validSide = (pendingDir > 0) ? (pending_sl_price < entryPrice) : (pending_sl_price > entryPrice);
+   if(!validSide) { pending_lot = 0.0; pending_tp_price = 0.0; UpdatePendingLines(); return; }
+   double point = SymbolInfoDouble(symbol, SYMBOL_POINT);
+   long stopsLevel = SymbolInfoInteger(symbol, SYMBOL_TRADE_STOPS_LEVEL);
+   double minStopDist = stopsLevel * point;
+   double slDistance = MathAbs(entryPrice - pending_sl_price);
+   if(slDistance < minStopDist) { pending_lot = 0.0; pending_tp_price = 0.0; UpdatePendingLines(); return; }
+   pending_lot = CalculateLotSize(symbol, (pendingDir > 0) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, entryPrice, pending_sl_price);
+   double tpRatio = (InpRiskPercent > 0.0) ? (InpTPPercent / InpRiskPercent) : 2.0;
+   double tpDistance = slDistance * tpRatio;
+   pending_tp_price = (pendingDir > 0) ? (entryPrice + tpDistance) : (entryPrice - tpDistance);
+   pending_tp_price = NormalizeDouble(pending_tp_price, digits);
+   UpdatePendingLines();
+}
+
+void StartPending(bool isBuy) {
+   if(pendingDir != 0) CancelPending();
+   string symbol = ManagedSymbol();
+   if(!SymbolSelect(symbol, true)) return;
+   MqlTick tick; if(!SymbolInfoTick(symbol, tick)) return;
+   double entryPrice = isBuy ? tick.ask : tick.bid;
+   if(entryPrice <= 0.0) return;
+   double atrVal = GetATRValue();
+   double point = SymbolInfoDouble(symbol, SYMBOL_POINT);
+   long stopsLevel = SymbolInfoInteger(symbol, SYMBOL_TRADE_STOPS_LEVEL);
+   double minStopDist = stopsLevel * point;
+   double defaultDist = (atrVal > 0.0) ? atrVal * InpAtrSLMultiplier : 200.0 * point;
+   if(defaultDist < minStopDist * 1.5) defaultDist = minStopDist * 1.5 + 10.0 * point;
+   pendingDir = isBuy ? 1 : -1;
+   pending_entry_price = NormalizeDouble(entryPrice, PriceDigits(symbol));
+   pending_sl_price = NormalizeDouble(isBuy ? (entryPrice - defaultDist) : (entryPrice + defaultDist), PriceDigits(symbol));
+   pending_lot = 0.0;
+   pending_tp_price = 0.0;
+   RecalculatePending();
+   Print(">>> PENDING ", (isBuy ? "BUY" : "SELL"), " | Entry=", pending_entry_price, " SL=", pending_sl_price, " Lot=", pending_lot, " TP=", pending_tp_price);
+}
+
+void CancelPending() {
+   if(pendingDir == 0) return;
+   Print(">>> PENDING ", (pendingDir > 0 ? "BUY" : "SELL"), " cancelled");
+   pendingDir = 0; pending_lot = 0.0; pending_sl_price = 0.0; pending_tp_price = 0.0; pending_entry_price = 0.0;
+   UpdatePendingLines();
+   ChartRedraw();
+}
+
+void ConfirmPending() {
+   if(pendingDir == 0) return;
+   string symbol = ManagedSymbol();
+   RecalculatePending();
+   if(pending_lot <= 0.0) { Print("BLOCKED: Invalid lot (SL wrong side or too close)"); return; }
+   if(IsNewsTimeBlocked()) { Print("BLOCKED: News filter."); return; }
+   if(IsDailyLocked()) { Print("BLOCKED: Daily losing trades limit."); return; }
+   if(CountPositions() >= InpMaxTrades) { Print("BLOCKED: Max open trades."); return; }
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED)) return;
+   int maxSpread = GetSymbolSpreadLimit(symbol);
+   long spread = SymbolInfoInteger(symbol, SYMBOL_SPREAD);
+   if(spread > maxSpread) { Print("BLOCKED: Spread high."); return; }
+   ENUM_ORDER_TYPE ot = (pendingDir > 0) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+   if(!CheckMarginProtection(symbol, ot, pending_lot, pending_entry_price)) { Print("BLOCKED: Margin protection."); return; }
+   if(!CooldownPassed()) return;
+   trade.SetExpertMagicNumber(InpMagic); trade.SetDeviationInPoints(InpDeviation); trade.SetTypeFillingBySymbol(symbol); trade.SetAsyncMode(false);
+   bool ok = false;
+   if(pendingDir > 0) ok = trade.Buy(pending_lot, symbol, 0.0, pending_sl_price, pending_tp_price, "Manual Trend BUY V2");
+   else               ok = trade.Sell(pending_lot, symbol, 0.0, pending_sl_price, pending_tp_price, "Manual Trend SELL V2");
+   if(!ok) { Print("ORDER FAILED: ", trade.ResultRetcodeDescription()); return; }
+   Print(">>> ORDER SUCCESS V2: ", (pendingDir > 0 ? "BUY" : "SELL"), " Lot=", pending_lot, " SL=", pending_sl_price, " TP=", pending_tp_price);
+   RegisterInitialRisks();
+   CancelPending();
+   UpdatePositionSLLines();   // immediately create visual SL line
+}
+
+//====================== CLOSE FUNCTIONS =============================
+void CloseAllPositions() {
+   trade.SetExpertMagicNumber(InpMagic); trade.SetDeviationInPoints(InpDeviation); trade.SetAsyncMode(false);
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      ulong ticket = PositionGetTicket(i); if(ticket == 0 || !IsManagedPosition()) continue;
+      if(!trade.PositionClose(ticket)) Print("CLOSE FAILED: Ticket=", ticket, " | ", trade.ResultRetcodeDescription());
+   }
+}
+
+void CloseMostProfitable() {
+   if(CountPositions() == 0) return;
+   ulong bestTicket = 0; double bestProfit = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      ulong ticket = PositionGetTicket(i); if(ticket == 0 || !IsManagedPosition()) continue;
+      double net = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP) - GetPositionEntryCommission(ticket) * 2.0;
+      if(net > bestProfit) { bestProfit = net; bestTicket = ticket; }
+   }
+   if(bestTicket != 0 && CooldownPassed()) trade.PositionClose(bestTicket);
+}
+
+void ProcessAccountCloseAll() { CloseAllPositions(); if(CountPositions() == 0) accountClosePending = false; }
+
+//====================== UI CREATION =================================
+void CreateLabel(string name, string text, int x, int y, color clr, int fontSize, int corner = CORNER_LEFT_UPPER, int anchor = ANCHOR_LEFT_UPPER) {
+   ObjectDelete(0, name); ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
+   ObjectSetInteger(0, name, OBJPROP_CORNER, corner); ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x); ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, name, OBJPROP_COLOR, clr); ObjectSetString(0, name, OBJPROP_TEXT, text);
+   ObjectSetString(0, name, OBJPROP_FONT, "Arial"); ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+}
+
+void CreateButton(string name, string caption, int x, int y, int width, int height, color bg, color borderClr, int fontSize = 10) {
+   ObjectDelete(0, name); ObjectCreate(0, name, OBJ_BUTTON, 0, 0, 0);
+   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x); ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, name, OBJPROP_XSIZE, width); ObjectSetInteger(0, name, OBJPROP_YSIZE, height);
+   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg); ObjectSetInteger(0, name, OBJPROP_BORDER_COLOR, borderClr);
+   ObjectSetInteger(0, name, OBJPROP_COLOR, clrWhite); ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
+   ObjectSetString(0, name, OBJPROP_FONT, "Arial Bold"); ObjectSetString(0, name, OBJPROP_TEXT, caption);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, name, OBJPROP_SELECTED, false);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+}
+
+void CreateRectLabel(string name, int x, int y, int width, int height, color bg, int corner = CORNER_LEFT_UPPER) {
+   ObjectDelete(0, name); ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+   ObjectSetInteger(0, name, OBJPROP_CORNER, corner); ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y); ObjectSetInteger(0, name, OBJPROP_XSIZE, width);
+   ObjectSetInteger(0, name, OBJPROP_YSIZE, height); ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT); ObjectSetInteger(0, name, OBJPROP_COLOR, clrGray);
+   ObjectSetInteger(0, name, OBJPROP_WIDTH, 1); ObjectSetInteger(0, name, OBJPROP_BACK, false);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, true); ObjectSetInteger(0, name, OBJPROP_SELECTED, true);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN, false);
+}
+
+void RedrawButtonPanel() {
+   ObjectSetInteger(0, BTN_PANEL_BG, OBJPROP_XDISTANCE, btnPanelX); ObjectSetInteger(0, BTN_PANEL_BG, OBJPROP_YDISTANCE, btnPanelY);
+   ObjectSetInteger(0, BUY_BUTTON, OBJPROP_XDISTANCE, btnPanelX + 10); ObjectSetInteger(0, BUY_BUTTON, OBJPROP_YDISTANCE, btnPanelY + 10);
+   ObjectSetInteger(0, SELL_BUTTON, OBJPROP_XDISTANCE, btnPanelX + 185); ObjectSetInteger(0, SELL_BUTTON, OBJPROP_YDISTANCE, btnPanelY + 10);
+   ObjectSetInteger(0, CLOSEBEST_BUTTON, OBJPROP_XDISTANCE, btnPanelX + 10); ObjectSetInteger(0, CLOSEBEST_BUTTON, OBJPROP_YDISTANCE, btnPanelY + 60);
+   ObjectSetInteger(0, CLOSEALL_BUTTON, OBJPROP_XDISTANCE, btnPanelX + 185); ObjectSetInteger(0, CLOSEALL_BUTTON, OBJPROP_YDISTANCE, btnPanelY + 60);
+   ObjectSetInteger(0, LBL_DAILY_BG, OBJPROP_XDISTANCE, btnPanelX + 10); ObjectSetInteger(0, LBL_DAILY_BG, OBJPROP_YDISTANCE, btnPanelY + 105);
+   ObjectSetInteger(0, LBL_DAILY_TEXT, OBJPROP_XDISTANCE, btnPanelX + 180); ObjectSetInteger(0, LBL_DAILY_TEXT, OBJPROP_YDISTANCE, btnPanelY + 116);
+}
+
+void RedrawInfoPanel() {
+   int infoHeight = (infoRowHeight * 7) + 40; int infoWidth = infoPanelWidth;
+   ObjectSetInteger(0, INFO_PANEL_BG, OBJPROP_XDISTANCE, infoPanelX); ObjectSetInteger(0, INFO_PANEL_BG, OBJPROP_YDISTANCE, infoPanelY);
+   ObjectSetInteger(0, INFO_PANEL_BG, OBJPROP_XSIZE, infoWidth); ObjectSetInteger(0, INFO_PANEL_BG, OBJPROP_YSIZE, infoHeight);
+   int px = infoPanelX + infoWidth - 70; int py = infoPanelY + 10;
+   ObjectSetInteger(0, BTN_MINUS, OBJPROP_XDISTANCE, px); ObjectSetInteger(0, BTN_MINUS, OBJPROP_YDISTANCE, py);
+   ObjectSetInteger(0, BTN_PLUS, OBJPROP_XDISTANCE, px + 30); ObjectSetInteger(0, BTN_PLUS, OBJPROP_YDISTANCE, py);
+   int x = infoPanelX + 15; int y = infoPanelY + 15;
+   ObjectSetInteger(0, LBL_STATUS, OBJPROP_XDISTANCE, x); ObjectSetInteger(0, LBL_STATUS, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, LBL_NEWS, OBJPROP_XDISTANCE, x); ObjectSetInteger(0, LBL_NEWS, OBJPROP_YDISTANCE, y += infoRowHeight);
+   ObjectSetInteger(0, LBL_COUNTDOWN, OBJPROP_XDISTANCE, x); ObjectSetInteger(0, LBL_COUNTDOWN, OBJPROP_YDISTANCE, y += infoRowHeight);
+   ObjectSetInteger(0, LBL_BALANCE, OBJPROP_XDISTANCE, x); ObjectSetInteger(0, LBL_BALANCE, OBJPROP_YDISTANCE, y += infoRowHeight);
+   ObjectSetInteger(0, LBL_EQUITY, OBJPROP_XDISTANCE, x); ObjectSetInteger(0, LBL_EQUITY, OBJPROP_YDISTANCE, y += infoRowHeight);
+}
+
+void CreatePanel() {
+   CreateRectLabel(BTN_PANEL_BG, btnPanelX, btnPanelY, 360, 135, C'25,25,25');
+   CreateButton(BUY_BUTTON, "BUY", 0, 0, 165, 42, C'0,200,83', C'0,255,120', 12);
+   CreateButton(SELL_BUTTON, "SELL", 0, 0, 165, 42, C'211,47,47', C'255,80,80', 12);
+   CreateButton(CLOSEBEST_BUTTON, "CLOSE BEST (0.00)", 0, 0, 165, 40, C'25,118,210', C'80,160,255', 11);
+   CreateButton(CLOSEALL_BUTTON, "CLOSE ALL (0.00)", 0, 0, 165, 40, C'230,81,0', C'255,140,0', 11);
+   CreateRectLabel(LBL_DAILY_BG, btnPanelX + 10, btnPanelY + 105, 340, 22, clrDimGray);
+   CreateLabel(LBL_DAILY_TEXT, StringFormat("V2 | Losses: 0/%d | Day P/L: 0.00", InpMaxDailyLosingTrades), btnPanelX + 180, btnPanelY + 116, clrWhite, 9, CORNER_LEFT_UPPER, ANCHOR_CENTER);
+   RedrawButtonPanel();
+   CreateRectLabel(INFO_PANEL_BG, infoPanelX, infoPanelY, infoPanelWidth, (infoRowHeight * 7) + 40, C'15,15,15');
+   CreateButton(BTN_MINUS, " - ", 0, 0, 25, 25, clrDimGray, clrGray, 12);
+   CreateButton(BTN_PLUS, " + ", 0, 0, 25, 25, clrDimGray, clrGray, 12);
+   CreateLabel(LBL_STATUS, "Status: ACTIVE (V2)", 0, 0, clrLimeGreen, infoFontSize);
+   CreateLabel(LBL_NEWS, "News: No blocking news", 0, 0, clrLightGray, infoFontSize);
+   CreateLabel(LBL_COUNTDOWN, "Next Candle: --:--", 0, 0, clrGold, infoFontSize);
+   CreateLabel(LBL_BALANCE, "Balance: --", 0, 0, clrLightGray, infoFontSize);
+   CreateLabel(LBL_EQUITY, "Equity: --", 0, 0, clrLightGray, infoFontSize);
+   RedrawInfoPanel();
+   ChartRedraw();
+}
+
+//====================== UI UPDATE ===================================
+void UpdateButtonsDynamic() {
+   int posCount = CountPositions();
+   int lossCount = GetDailyLosingTradesCount();
+   bool isLocked = (lossCount >= InpMaxDailyLosingTrades);
+   double buyLot = 0.0, sellLot = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !IsManagedPosition()) continue;
+      ENUM_POSITION_TYPE type = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+      double vol = PositionGetDouble(POSITION_VOLUME);
+      if(type == POSITION_TYPE_BUY) buyLot += vol; else if(type == POSITION_TYPE_SELL) sellLot += vol;
+   }
+   double netTotal = BasketNetProfit();
+   string plStr = StringFormat("%.2f", netTotal); if(netTotal > 0) plStr = "+" + plStr;
+   ObjectSetString(0, CLOSEALL_BUTTON, OBJPROP_TEXT, "CLOSE ALL (" + plStr + ")");
+   if(netTotal >= 0) { ObjectSetInteger(0, CLOSEALL_BUTTON, OBJPROP_BGCOLOR, C'0,200,83'); ObjectSetInteger(0, CLOSEALL_BUTTON, OBJPROP_BORDER_COLOR, C'0,255,120'); }
+   else { ObjectSetInteger(0, CLOSEALL_BUTTON, OBJPROP_BGCOLOR, C'211,47,47'); ObjectSetInteger(0, CLOSEALL_BUTTON, OBJPROP_BORDER_COLOR, C'255,80,80'); }
+   double bestNet = GetBestNetProfit();
+   string bestStr = StringFormat("%.2f", bestNet); if(bestNet > 0) bestStr = "+" + bestStr;
+   ObjectSetString(0, CLOSEBEST_BUTTON, OBJPROP_TEXT, "CLOSE BEST (" + bestStr + ")");
+   double dayPL = GetDailyRealizedPL() + netTotal;
+   string dayPLStr = StringFormat("%s%.2f", (dayPL >= 0 ? "+" : ""), dayPL);
+
+   if(pendingDir != 0) {
+      string lotStr = (pending_lot > 0) ? DoubleToString(pending_lot, 2) : "INVALID";
+      double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+      double riskAmt = equity * InpRiskPercent / 100.0;
+      double targetAmt = equity * InpTPPercent / 100.0;
+      string infoText = StringFormat("PENDING %s | Lot: %s | Risk: %.2f | Target: %.2f",
+                                     (pendingDir > 0 ? "BUY" : "SELL"), lotStr, riskAmt, targetAmt);
+      ObjectSetString(0, LBL_DAILY_TEXT, OBJPROP_TEXT, infoText);
+      ObjectSetInteger(0, LBL_DAILY_BG, OBJPROP_BGCOLOR, C'0,100,180');
+      ObjectSetInteger(0, LBL_DAILY_BG, OBJPROP_COLOR, C'120,200,255');
+      if(pendingDir > 0) {
+         ObjectSetString(0, BUY_BUTTON, OBJPROP_TEXT, "CONFIRM BUY (" + lotStr + ")");
+         ObjectSetInteger(0, BUY_BUTTON, OBJPROP_BGCOLOR, (pending_lot > 0) ? C'0,200,83' : clrDimGray);
+         ObjectSetInteger(0, BUY_BUTTON, OBJPROP_BORDER_COLOR, C'0,255,120');
+         ObjectSetString(0, SELL_BUTTON, OBJPROP_TEXT, "CANCEL");
+         ObjectSetInteger(0, SELL_BUTTON, OBJPROP_BGCOLOR, clrDimGray);
+         ObjectSetInteger(0, SELL_BUTTON, OBJPROP_BORDER_COLOR, clrGray);
+      } else {
+         ObjectSetString(0, SELL_BUTTON, OBJPROP_TEXT, "CONFIRM SELL (" + lotStr + ")");
+         ObjectSetInteger(0, SELL_BUTTON, OBJPROP_BGCOLOR, (pending_lot > 0) ? C'211,47,47' : clrDimGray);
+         ObjectSetInteger(0, SELL_BUTTON, OBJPROP_BORDER_COLOR, C'255,80,80');
+         ObjectSetString(0, BUY_BUTTON, OBJPROP_TEXT, "CANCEL");
+         ObjectSetInteger(0, BUY_BUTTON, OBJPROP_BGCOLOR, clrDimGray);
+         ObjectSetInteger(0, BUY_BUTTON, OBJPROP_BORDER_COLOR, clrGray);
+      }
+      return;
    }
 
+   string infoText = StringFormat("V2 | Losses: %d/%d | Day P/L: %s", lossCount, InpMaxDailyLosingTrades, dayPLStr);
+   ObjectSetString(0, LBL_DAILY_TEXT, OBJPROP_TEXT, infoText);
+   if(isLocked) { ObjectSetInteger(0, LBL_DAILY_BG, OBJPROP_BGCOLOR, C'211,47,47'); ObjectSetInteger(0, LBL_DAILY_BG, OBJPROP_COLOR, C'255,80,80'); }
+   else { ObjectSetInteger(0, LBL_DAILY_BG, OBJPROP_BGCOLOR, C'0,200,83'); ObjectSetInteger(0, LBL_DAILY_BG, OBJPROP_COLOR, C'0,255,120'); }
+   if(isLocked || posCount >= InpMaxTrades) {
+      string lockMsg = isLocked ? "DAILY LOCKED" : "MAX TRADES (" + IntegerToString(posCount) + ")";
+      ObjectSetString(0, BUY_BUTTON, OBJPROP_TEXT, lockMsg);
+      ObjectSetInteger(0, BUY_BUTTON, OBJPROP_BGCOLOR, clrDimGray);
+      ObjectSetInteger(0, BUY_BUTTON, OBJPROP_BORDER_COLOR, clrGray);
+      ObjectSetString(0, SELL_BUTTON, OBJPROP_TEXT, lockMsg);
+      ObjectSetInteger(0, SELL_BUTTON, OBJPROP_BGCOLOR, clrDimGray);
+      ObjectSetInteger(0, SELL_BUTTON, OBJPROP_BORDER_COLOR, clrGray);
+      return;
+   }
+   ObjectSetString(0, BUY_BUTTON, OBJPROP_TEXT, "BUY (" + DoubleToString(buyLot, 2) + " Lot)");
+   ObjectSetInteger(0, BUY_BUTTON, OBJPROP_BGCOLOR, C'0,200,83');
+   ObjectSetInteger(0, BUY_BUTTON, OBJPROP_BORDER_COLOR, C'0,255,120');
+   ObjectSetString(0, SELL_BUTTON, OBJPROP_TEXT, "SELL (" + DoubleToString(sellLot, 2) + " Lot)");
+   ObjectSetInteger(0, SELL_BUTTON, OBJPROP_BGCOLOR, C'211,47,47');
+   ObjectSetInteger(0, SELL_BUTTON, OBJPROP_BORDER_COLOR, C'255,80,80');
+}
+
+void UpdatePanel() {
+   if(ObjectFind(0, LBL_STATUS) < 0) return;
+   int lossCount = GetDailyLosingTradesCount();
+   bool locked = (lossCount >= InpMaxDailyLosingTrades);
+   string status = "ACTIVE (V2)"; color statusColor = clrLimeGreen;
+   if(pendingDir != 0) { status = "PENDING " + (pendingDir > 0 ? "BUY" : "SELL"); statusColor = clrGold; }
+   if(locked) { status = "DAILY LOCKED"; statusColor = clrOrange; }
+   if(accountClosePending) { status = "CLOSING..."; statusColor = clrRed; }
+   ObjectSetString(0, LBL_STATUS, OBJPROP_TEXT, "Status: " + status);
+   ObjectSetInteger(0, LBL_STATUS, OBJPROP_COLOR, statusColor);
+   ulong nowTick = GetTickCount64();
+   if(!newsCacheValid || nowTick - lastNewsTick >= 30000) {
+      GetNewsDisplayInfo(cachedNewsText, cachedNewsColor);
+      lastNewsTick = nowTick; newsCacheValid = true;
+   }
+   ObjectSetString(0, LBL_NEWS, OBJPROP_TEXT, cachedNewsText);
+   ObjectSetInteger(0, LBL_NEWS, OBJPROP_COLOR, cachedNewsColor);
+   datetime openTime = iTime(ManagedSymbol(), PERIOD_CURRENT, 0);
+   int periodSecs = PeriodSeconds(PERIOD_CURRENT);
+   if(openTime > 0 && periodSecs > 0) {
+      int remaining = (int)((openTime + periodSecs) - TimeCurrent()); if(remaining < 0) remaining = 0;
+      int hours = remaining / 3600; int mins = (remaining % 3600) / 60; int secs = remaining % 60;
+      string timeStr = (hours > 0) ? StringFormat("%02d:%02d:%02d", hours, mins, secs) : StringFormat("%02d:%02d", mins, secs);
+      ObjectSetString(0, LBL_COUNTDOWN, OBJPROP_TEXT, "Next Candle: " + timeStr);
+   } else ObjectSetString(0, LBL_COUNTDOWN, OBJPROP_TEXT, "Next Candle: --:--");
+   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   string curr = AccountCurrency();
+   ObjectSetString(0, LBL_BALANCE, OBJPROP_TEXT, "Balance: " + curr + " " + DoubleToString(balance, 2));
+   ObjectSetString(0, LBL_EQUITY, OBJPROP_TEXT, "Equity: " + curr + " " + DoubleToString(equity, 2));
+   UpdateButtonsDynamic();
+}
+
+//====================== MTF DASHBOARD ===============================
+bool MTF_GetTrend(int index) {
+   if(index < 0 || index >= MTF_TF_COUNT) return false;
+   int fastHandle = mtfEmaFastHandles[index]; int slowHandle = mtfEmaSlowHandles[index];
+   if(fastHandle == INVALID_HANDLE || slowHandle == INVALID_HANDLE) return false;
+   if(Bars(ManagedSymbol(), mtfTFs[index]) < MTF_EMA_Slow_Period + 2) return false;
+   if(BarsCalculated(fastHandle) < MTF_EMA_Fast_Period + 2 || BarsCalculated(slowHandle) < MTF_EMA_Slow_Period + 2) return false;
+   double fastBuf[], slowBuf[];
+   ArraySetAsSeries(fastBuf, true); ArraySetAsSeries(slowBuf, true);
+   if(CopyBuffer(fastHandle, 0, 1, 1, fastBuf) != 1) return false;
+   if(CopyBuffer(slowHandle, 0, 1, 1, slowBuf) != 1) return false;
+   double fastEMA = fastBuf[0]; double slowEMA = slowBuf[0];
+   if(fastEMA == EMPTY_VALUE || slowEMA == EMPTY_VALUE || !MathIsValidNumber(fastEMA) || !MathIsValidNumber(slowEMA) || fastEMA <= 0.0 || slowEMA <= 0.0) return false;
+   double closePrice = iClose(ManagedSymbol(), mtfTFs[index], 1);
+   if(closePrice <= 0.0 || closePrice == EMPTY_VALUE || !MathIsValidNumber(closePrice)) return false;
+   mtfTrends[index].emaFast = fastEMA; mtfTrends[index].emaSlow = slowEMA; mtfTrends[index].price = closePrice;
+   if(fastEMA > slowEMA && closePrice > fastEMA) { mtfTrends[index].trend = 1; mtfTrends[index].trendColor = MTF_Color_Bullish; }
+   else if(fastEMA < slowEMA && closePrice < fastEMA) { mtfTrends[index].trend = -1; mtfTrends[index].trendColor = MTF_Color_Bearish; }
+   else { mtfTrends[index].trend = 0; mtfTrends[index].trendColor = MTF_Color_Neutral; }
    return true;
 }
 
-//====================== MTF DASHBOARD CREATION ======================
-void MTF_CreateDashboard()
-{
-   int x = MTF_Panel_X;
-   int y = MTF_Panel_Y;
-
-   int boxW = 50;
-   int boxH = 16;
-   int gapY = 2;
-
-   int yPos = y;
-
-   for(int i = 0; i < MTF_TF_COUNT; i++)
-   {
-      string boxName =
-         MTF_OBJ_PREFIX + "BOX_" + IntegerToString(i);
-
-      ObjectCreate(
-         0,
-         boxName,
-         OBJ_RECTANGLE_LABEL,
-         0,
-         0,
-         0
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_XDISTANCE, x
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_YDISTANCE, yPos
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_XSIZE, boxW
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_YSIZE, boxH
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_BGCOLOR, MTF_Color_Neutral
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_BORDER_TYPE, BORDER_FLAT
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_COLOR, clrDodgerBlue
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_WIDTH, 1
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_CORNER, CORNER_LEFT_UPPER
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_BACK, false
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_SELECTABLE, false
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_HIDDEN, true
-      );
-
-      ObjectSetInteger(
-         0, boxName, OBJPROP_ZORDER, 0
-      );
-
-      string tfTextName =
-         MTF_OBJ_PREFIX + "TF_" + IntegerToString(i);
-
-      ObjectCreate(
-         0,
-         tfTextName,
-         OBJ_LABEL,
-         0,
-         0,
-         0
-      );
-
-      ObjectSetInteger(
-         0,
-         tfTextName,
-         OBJPROP_XDISTANCE,
-         x + (boxW / 2)
-      );
-
-      ObjectSetInteger(
-         0,
-         tfTextName,
-         OBJPROP_YDISTANCE,
-         yPos + (boxH / 2)
-      );
-
-      ObjectSetInteger(
-         0,
-         tfTextName,
-         OBJPROP_CORNER,
-         CORNER_LEFT_UPPER
-      );
-
-      ObjectSetString(
-         0,
-         tfTextName,
-         OBJPROP_TEXT,
-         mtfTF_Names[i]
-      );
-
-      ObjectSetString(
-         0,
-         tfTextName,
-         OBJPROP_FONT,
-         MTF_FontName
-      );
-
-      ObjectSetInteger(
-         0,
-         tfTextName,
-         OBJPROP_FONTSIZE,
-         MTF_FontSize
-      );
-
-      ObjectSetInteger(
-         0,
-         tfTextName,
-         OBJPROP_COLOR,
-         MTF_Color_Text
-      );
-
-      ObjectSetInteger(
-         0,
-         tfTextName,
-         OBJPROP_ANCHOR,
-         ANCHOR_CENTER
-      );
-
-      ObjectSetInteger(
-         0,
-         tfTextName,
-         OBJPROP_SELECTABLE,
-         false
-      );
-
-      ObjectSetInteger(
-         0,
-         tfTextName,
-         OBJPROP_HIDDEN,
-         true
-      );
-
-      ObjectSetInteger(
-         0,
-         tfTextName,
-         OBJPROP_ZORDER,
-         1
-      );
-
+void MTF_CreateDashboard() {
+   int x = MTF_Panel_X; int y = MTF_Panel_Y; int boxW = 50; int boxH = 16; int gapY = 2; int yPos = y;
+   for(int i = 0; i < MTF_TF_COUNT; i++) {
+      string boxName = MTF_OBJ_PREFIX + "BOX_" + IntegerToString(i);
+      ObjectCreate(0, boxName, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, boxName, OBJPROP_XDISTANCE, x); ObjectSetInteger(0, boxName, OBJPROP_YDISTANCE, yPos);
+      ObjectSetInteger(0, boxName, OBJPROP_XSIZE, boxW); ObjectSetInteger(0, boxName, OBJPROP_YSIZE, boxH);
+      ObjectSetInteger(0, boxName, OBJPROP_BGCOLOR, MTF_Color_Neutral); ObjectSetInteger(0, boxName, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, boxName, OBJPROP_COLOR, clrDodgerBlue); ObjectSetInteger(0, boxName, OBJPROP_WIDTH, 1);
+      ObjectSetInteger(0, boxName, OBJPROP_CORNER, CORNER_LEFT_UPPER); ObjectSetInteger(0, boxName, OBJPROP_BACK, false);
+      ObjectSetInteger(0, boxName, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, boxName, OBJPROP_HIDDEN, true); ObjectSetInteger(0, boxName, OBJPROP_ZORDER, 0);
+      string tfTextName = MTF_OBJ_PREFIX + "TF_" + IntegerToString(i);
+      ObjectCreate(0, tfTextName, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, tfTextName, OBJPROP_XDISTANCE, x + boxW / 2); ObjectSetInteger(0, tfTextName, OBJPROP_YDISTANCE, yPos + boxH / 2);
+      ObjectSetInteger(0, tfTextName, OBJPROP_CORNER, CORNER_LEFT_UPPER); ObjectSetString(0, tfTextName, OBJPROP_TEXT, mtfTF_Names[i]);
+      ObjectSetString(0, tfTextName, OBJPROP_FONT, MTF_FontName); ObjectSetInteger(0, tfTextName, OBJPROP_FONTSIZE, MTF_FontSize);
+      ObjectSetInteger(0, tfTextName, OBJPROP_COLOR, MTF_Color_Text); ObjectSetInteger(0, tfTextName, OBJPROP_ANCHOR, ANCHOR_CENTER);
+      ObjectSetInteger(0, tfTextName, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, tfTextName, OBJPROP_HIDDEN, true); ObjectSetInteger(0, tfTextName, OBJPROP_ZORDER, 1);
       yPos += boxH + gapY;
    }
 }
 
-//====================== MTF DASHBOARD UPDATE ========================
-void MTF_UpdateDashboard()
-{
-   int bullCount = 0;
-   int bearCount = 0;
-   int readyCount = 0;
-
-   for(int i = 0; i < MTF_TF_COUNT; i++)
-   {
-      string boxName =
-         MTF_OBJ_PREFIX + "BOX_" + IntegerToString(i);
-
-      if(!MTF_GetTrend(i))
-      {
-         // Do not leave an old trend color on the dashboard.
-         mtfTrends[i].trend = 0;
-         mtfTrends[i].trendColor = MTF_Color_Neutral;
-
-         mtfTrends[i].emaFast = 0.0;
-         mtfTrends[i].emaSlow = 0.0;
-         mtfTrends[i].price = 0.0;
-
-         if(ObjectFind(0, boxName) >= 0)
-         {
-            ObjectSetInteger(
-               0,
-               boxName,
-               OBJPROP_BGCOLOR,
-               MTF_Color_Neutral
-            );
-         }
-
-         continue;
-      }
-
+void MTF_UpdateDashboard() {
+   int bullCount = 0, bearCount = 0, readyCount = 0;
+   for(int i = 0; i < MTF_TF_COUNT; i++) {
+      string boxName = MTF_OBJ_PREFIX + "BOX_" + IntegerToString(i);
+      if(!MTF_GetTrend(i)) { mtfTrends[i].trend = 0; mtfTrends[i].trendColor = MTF_Color_Neutral; if(ObjectFind(0, boxName) >= 0) ObjectSetInteger(0, boxName, OBJPROP_BGCOLOR, MTF_Color_Neutral); continue; }
       readyCount++;
-
-      if(ObjectFind(0, boxName) >= 0)
-      {
-         ObjectSetInteger(
-            0,
-            boxName,
-            OBJPROP_BGCOLOR,
-            mtfTrends[i].trendColor
-         );
-      }
-
-      if(mtfTrends[i].trend == 1)
-         bullCount++;
-      else if(mtfTrends[i].trend == -1)
-         bearCount++;
+      if(ObjectFind(0, boxName) >= 0) ObjectSetInteger(0, boxName, OBJPROP_BGCOLOR, mtfTrends[i].trendColor);
+      if(mtfTrends[i].trend == 1) bullCount++; else if(mtfTrends[i].trend == -1) bearCount++;
    }
-
-   static int lastBull = -1;
-   static int lastBear = -1;
-
-   // Alerts only when all five timeframe data sets are ready.
-   if(MTF_EnableAlerts &&
-      readyCount == MTF_TF_COUNT &&
-      (bullCount == MTF_TF_COUNT ||
-       bearCount == MTF_TF_COUNT) &&
-      (bullCount != lastBull || bearCount != lastBear))
-   {
-      Alert(
-         ManagedSymbol(),
-         " - ",
-         (bullCount == MTF_TF_COUNT)
-         ? "STRONG BUY"
-         : "STRONG SELL"
-      );
-   }
-
-   // Reset alert memory when any timeframe data is unavailable.
-   if(readyCount != MTF_TF_COUNT)
-   {
-      lastBull = -1;
-      lastBear = -1;
-   }
-   else
-   {
-      lastBull = bullCount;
-      lastBear = bearCount;
-   }
-
+   static int lastBull = -1, lastBear = -1;
+   if(MTF_EnableAlerts && readyCount == MTF_TF_COUNT && (bullCount == MTF_TF_COUNT || bearCount == MTF_TF_COUNT) && (bullCount != lastBull || bearCount != lastBear))
+      Alert("[V2] ", ManagedSymbol(), " - ", (bullCount == MTF_TF_COUNT) ? "STRONG BUY" : "STRONG SELL");
+   if(readyCount != MTF_TF_COUNT) { lastBull = -1; lastBear = -1; } else { lastBull = bullCount; lastBear = bearCount; }
    ChartRedraw();
 }
 
-//====================== ADX MTF PANEL (DISPLAY ONLY) ================
-
-string ADX_Obj(string type, int index)
-{
-   return ADX_OBJ_PREFIX + type + "_" + IntegerToString(index);
-}
-
-double ADX_GetThreshold(int i)
-{
-   if(i == 0)
-      return M5_Threshold;
-
-   if(i == 1)
-      return M15_Threshold;
-
-   return Main_Threshold;
-}
-
-// ADX row background EMA ড্যাশবোর্ডের রঙের সঙ্গে মিলিয়ে:
-// BUY = Bullish রং, SELL = Bearish রং, WAIT = Neutral রং
-color ADX_GetRowBackground(int state)
-{
-   if(state > 0)
-      return MTF_Color_Bullish;
-
-   if(state < 0)
-      return MTF_Color_Bearish;
-
-   return MTF_Color_Neutral;
-}
-
-color ADX_GetRowTextColor(int state)
-{
-   if(state > 0)
-      return Buy_Color;
-
-   if(state < 0)
-      return Sell_Color;
-
-   return clrWhite;
-}
-
-void ADX_GetOrigin(int &ox, int &oy)
-{
-   int cw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
-   int ch = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
-
-   int totalH =
-      ADX_TF_COUNT * g_Height +
-      (ADX_TF_COUNT - 1) * Panel_Gap;
-
-   bool right =
-      (Panel_Corner == CORNER_RIGHT_UPPER ||
-       Panel_Corner == CORNER_RIGHT_LOWER);
-
-   bool lower =
-      (Panel_Corner == CORNER_LEFT_LOWER ||
-       Panel_Corner == CORNER_RIGHT_LOWER);
-
-   ox = right ? cw - Panel_X - g_Width : Panel_X;
-   oy = lower ? ch - Panel_Y - totalH : Panel_Y;
-
-   if(ox < 0)
-      ox = 0;
-
-   if(oy < 0)
-      oy = 0;
-}
-
-bool ADX_SetRect(
-   string name,
-   int x,
-   int y,
-   int w,
-   int h,
-   color bg,
-   ENUM_BORDER_TYPE border
-)
-{
-   if(ObjectFind(0, name) < 0)
-   {
-      if(!ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0))
-      {
-         Print("ObjectCreate failed: ", name,
-               " Error: ", GetLastError());
-         return false;
-      }
-   }
-
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-
-   ObjectSetInteger(0, name, OBJPROP_XSIZE, w);
-   ObjectSetInteger(0, name, OBJPROP_YSIZE, h);
-
-   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, Border_Color);
-   ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, border);
-
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_SELECTED, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-   ObjectSetInteger(0, name, OBJPROP_BACK, false);
-
+//====================== VOLUME PANEL ================================
+bool Volume_Read(const string symbol, const ENUM_TIMEFRAMES timeframe, double &ratio, double &bodyRatio, int &state, string &status) {
+   ratio = 0.0; bodyRatio = 0.0; state = 0; status = "VOL ERR";
+   if(InpVolumePeriod < 2 || InpVolumeMultiplier <= 0.0) return false;
+   if(Bars(symbol, timeframe) < InpVolumePeriod + 5) return false;
+   long currentVolume = iVolume(symbol, timeframe, 1); if(currentVolume <= 0) return false;
+   double sum = 0.0; int validBars = 0;
+   for(int shift = 2; shift <= InpVolumePeriod + 1; shift++) { long v = iVolume(symbol, timeframe, shift); if(v > 0) { sum += (double)v; validBars++; } }
+   if(validBars < InpVolumePeriod) return false;
+   double averageVolume = sum / (double)validBars; if(averageVolume <= 0.0 || !MathIsValidNumber(averageVolume)) return false;
+   ratio = (double)currentVolume / averageVolume;
+   double candleOpen  = iOpen(symbol, timeframe, 1); double candleClose = iClose(symbol, timeframe, 1);
+   double candleHigh  = iHigh(symbol, timeframe, 1); double candleLow   = iLow(symbol, timeframe, 1);
+   double candleRange = candleHigh - candleLow;
+   if(candleOpen <= 0.0 || candleClose <= 0.0 || candleRange <= 0.0) return false;
+   bodyRatio = MathAbs(candleClose - candleOpen) / candleRange;
+   if(ratio < InpVolumeMultiplier) { status = "LOW VOL"; return true; }
+   if(bodyRatio < InpVolumeMinBodyRatio) { status = "WAIT"; return true; }
+   if(candleClose > candleOpen) { state = 1; status = "BUY"; }
+   else if(candleClose < candleOpen) { state = -1; status = "SELL"; }
+   else { status = "WAIT"; }
    return true;
 }
 
-bool ADX_SetLabel(
-   string name,
-   int x,
-   int y,
-   string defText,
-   color defClr
-)
-{
-   if(ObjectFind(0, name) < 0)
-   {
-      if(!ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0))
-      {
-         Print("ObjectCreate failed: ", name,
-               " Error: ", GetLastError());
-         return false;
-      }
+string Volume_Obj(const string type, const int index) { return VOLUME_OBJ_PREFIX + type + "_" + IntegerToString(index); }
 
-      ObjectSetString(0, name, OBJPROP_TEXT, defText);
-      ObjectSetInteger(0, name, OBJPROP_COLOR, defClr);
+void Volume_GetOrigin(int &ox, int &oy) {
+   int cw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS); int ch = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+   int totalH = VOLUME_TF_COUNT * v_Height + (VOLUME_TF_COUNT - 1) * Volume_Panel_Gap;
+   bool right = (Panel_Corner == CORNER_RIGHT_UPPER || Panel_Corner == CORNER_RIGHT_LOWER);
+   bool lower = (Panel_Corner == CORNER_LEFT_LOWER || Panel_Corner == CORNER_RIGHT_LOWER);
+   ox = right ? cw - Volume_Panel_X - v_Width : Volume_Panel_X; oy = lower ? ch - Volume_Panel_Y - totalH : Volume_Panel_Y;
+   if(ox < 0) ox = 0; if(oy < 0) oy = 0;
+}
+
+bool Volume_SetRect(const string name, const int x, const int y, const int w, const int h, const color bg, const color border) {
+   if(ObjectFind(0, name) < 0) { if(!ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0)) return false; }
+   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER); ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y); ObjectSetInteger(0, name, OBJPROP_XSIZE, w);
+   ObjectSetInteger(0, name, OBJPROP_YSIZE, h); ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(0, name, OBJPROP_COLOR, border); ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, name, OBJPROP_SELECTED, false);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true); ObjectSetInteger(0, name, OBJPROP_BACK, false); return true;
+}
+
+bool Volume_SetLabel(const string name, const int x, const int y, const string text, const color clr, const int anchor = ANCHOR_LEFT) {
+   if(ObjectFind(0, name) < 0) { if(!ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0)) return false; }
+   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER); ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x); ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, v_Font); ObjectSetString(0, name, OBJPROP_FONT, Panel_Font);
+   ObjectSetString(0, name, OBJPROP_TEXT, text); ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, name, OBJPROP_SELECTED, false);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true); return true;
+}
+
+color Volume_Background(const int state, const string status) {
+   if(status == "BUY") return Volume_Buy_Color; if(status == "SELL") return Volume_Sell_Color;
+   if(status == "WAIT") return Volume_Wait_Color; if(status == "LOW VOL") return Volume_Neutral_Color;
+   return Volume_Error_Color;
+}
+
+void Volume_LayoutAll() {
+   int ox, oy; Volume_GetOrigin(ox, oy);
+   for(int i = 0; i < VOLUME_TF_COUNT; i++) {
+      int y = oy + i * (v_Height + Volume_Panel_Gap);
+      string bg = Volume_Obj("BG", i); string tf = Volume_Obj("TF", i); string rat = Volume_Obj("RATIO", i); string sig = Volume_Obj("SIG", i);
+      string status = volumeInfo[i].status; if(status == "") status = "LOADING";
+      color bgColor = Volume_Background(volumeInfo[i].state, status); color textColor = clrWhite;
+      Volume_SetRect(bg, ox, y, v_Width, v_Height, bgColor, Border_Color);
+      Volume_SetLabel(tf, ox + 7, y + v_Height / 2, mtfTF_Names[i], textColor);
+      string ratioText = "VOL --"; if(volumeInfo[i].ready) ratioText = "VOL " + DoubleToString(volumeInfo[i].ratio * 100.0, 0) + "%";
+      Volume_SetLabel(rat, ox + 40, y + v_Height / 2, ratioText, textColor);
+      Volume_SetLabel(sig, ox + 125, y + v_Height / 2, status, textColor);
    }
+   v_LastW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS); v_LastH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+}
 
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_ANCHOR, ANCHOR_LEFT);
+void Volume_UpdateDashboard() {
+   for(int i = 0; i < VOLUME_TF_COUNT; i++) {
+      double ratio, bodyRatio; int state; string status;
+      bool ok = Volume_Read(ManagedSymbol(), mtfTFs[i], ratio, bodyRatio, state, status);
+      volumeInfo[i].ratio = ratio; volumeInfo[i].bodyRatio = bodyRatio; volumeInfo[i].state = state;
+      volumeInfo[i].ready = ok; volumeInfo[i].status = ok ? status : "VOL ERR";
+   }
+   Volume_LayoutAll(); ChartRedraw(0);
+}
 
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+void Volume_Init() {
+   v_Font = (int)MathMax(6, Volume_Font_Size); v_Width = (int)MathMax(Volume_Panel_Width, 170); v_Height = (int)MathMax(Volume_Panel_Height, 18);
+   for(int i = 0; i < VOLUME_TF_COUNT; i++) {
+      volumeInfo[i].ratio = 0.0; volumeInfo[i].bodyRatio = 0.0; volumeInfo[i].state = 0;
+      volumeInfo[i].ready = false; volumeInfo[i].status = "VOL ERR";
+   }
+}
 
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, g_Font);
-   ObjectSetString(0, name, OBJPROP_FONT, Panel_Font);
+void Volume_Deinit() { ObjectsDeleteAll(0, VOLUME_OBJ_PREFIX); }
 
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_SELECTED, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+//====================== ADX PANEL ===================================
+string ADX_Obj(string type, int index) { return ADX_OBJ_PREFIX + type + "_" + IntegerToString(index); }
+double ADX_GetThreshold(int i) { if(i == 0) return M5_Threshold; if(i == 1) return M15_Threshold; return Main_Threshold; }
+color ADX_GetRowBackground(int state) { if(state > 0) return MTF_Color_Bullish; if(state < 0) return MTF_Color_Bearish; return MTF_Color_Neutral; }
+color ADX_GetRowTextColor(int state) { if(state > 0) return Buy_Color; if(state < 0) return Sell_Color; return clrWhite; }
 
+void ADX_GetOrigin(int &ox, int &oy) {
+   int cw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS); int ch = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+   int totalH = ADX_TF_COUNT * g_Height + (ADX_TF_COUNT - 1) * Panel_Gap;
+   bool right = (Panel_Corner == CORNER_RIGHT_UPPER || Panel_Corner == CORNER_RIGHT_LOWER);
+   bool lower = (Panel_Corner == CORNER_LEFT_LOWER || Panel_Corner == CORNER_RIGHT_LOWER);
+   ox = right ? cw - Panel_X - g_Width : Panel_X; oy = lower ? ch - Panel_Y - totalH : Panel_Y;
+   if(ox < 0) ox = 0; if(oy < 0) oy = 0;
+}
+
+bool ADX_SetRect(string name, int x, int y, int w, int h, color bg, ENUM_BORDER_TYPE border) {
+   if(ObjectFind(0, name) < 0) { if(!ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0)) return false; }
+   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER); ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x); ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, name, OBJPROP_XSIZE, w); ObjectSetInteger(0, name, OBJPROP_YSIZE, h); ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(0, name, OBJPROP_COLOR, Border_Color); ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, border);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, name, OBJPROP_SELECTED, false); ObjectSetInteger(0, name, OBJPROP_HIDDEN, true); ObjectSetInteger(0, name, OBJPROP_BACK, false);
    return true;
 }
 
-void ADX_UpdateLabel(
-   string type,
-   int index,
-   string text,
-   color clr
-)
-{
-   string name = ADX_Obj(type, index);
-
-   if(ObjectFind(0, name) < 0)
-      return;
-
-   ObjectSetString(0, name, OBJPROP_TEXT, text);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+bool ADX_SetLabel(string name, int x, int y, string defText, color defClr) {
+   if(ObjectFind(0, name) < 0) { if(!ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0)) return false; ObjectSetString(0, name, OBJPROP_TEXT, defText); ObjectSetInteger(0, name, OBJPROP_COLOR, defClr); }
+   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER); ObjectSetInteger(0, name, OBJPROP_ANCHOR, ANCHOR_LEFT);
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x); ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y); ObjectSetInteger(0, name, OBJPROP_FONTSIZE, g_Font); ObjectSetString(0, name, OBJPROP_FONT, Panel_Font);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, name, OBJPROP_SELECTED, false); ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+   return true;
 }
 
-void ADX_UpdateRowBackground(int i, int state)
-{
-   string name = ADX_Obj("BG", i);
+void ADX_UpdateLabel(string type, int index, string text, color clr) { string name = ADX_Obj(type, index); if(ObjectFind(0, name) < 0) return; ObjectSetString(0, name, OBJPROP_TEXT, text); ObjectSetInteger(0, name, OBJPROP_COLOR, clr); }
+void ADX_UpdateRowBackground(int i, int state) { string name = ADX_Obj("BG", i); if(ObjectFind(0, name) < 0) return; ObjectSetInteger(0, name, OBJPROP_BGCOLOR, ADX_GetRowBackground(state)); ObjectSetInteger(0, name, OBJPROP_COLOR, ADX_GetRowBackground(state)); }
 
-   if(ObjectFind(0, name) < 0)
-      return;
-
-   ObjectSetInteger(
-      0,
-      name,
-      OBJPROP_BGCOLOR,
-      ADX_GetRowBackground(state)
-   );
-
-   ObjectSetInteger(
-      0,
-      name,
-      OBJPROP_COLOR,
-      ADX_GetRowBackground(state)
-   );
-}
-
-void ADX_LayoutAll()
-{
-   int ox, oy;
-   ADX_GetOrigin(ox, oy);
-
-   for(int r = 0; r < ADX_TF_COUNT; r++)
-   {
-      int y = oy + r * (g_Height + Panel_Gap);
-      int cy = y + g_Height / 2;
-
-      ADX_SetRect(
-         ADX_Obj("SH", r),
-         ox + 2,
-         y + 2,
-         g_Width,
-         g_Height,
-         Shadow_Color,
-         BORDER_FLAT
-      );
-
-      ADX_SetRect(
-         ADX_Obj("BG", r),
-         ox,
-         y,
-         g_Width,
-         g_Height,
-         ADX_GetRowBackground(ADX_SigState[r]),
-         BORDER_FLAT
-      );
-
+void ADX_LayoutAll() {
+   int ox, oy; ADX_GetOrigin(ox, oy);
+   for(int r = 0; r < ADX_TF_COUNT; r++) {
+      int y = oy + r * (g_Height + Panel_Gap); int cy = y + g_Height / 2;
+      ADX_SetRect(ADX_Obj("SH", r), ox + 2, y + 2, g_Width, g_Height, Shadow_Color, BORDER_FLAT);
+      ADX_SetRect(ADX_Obj("BG", r), ox, y, g_Width, g_Height, ADX_GetRowBackground(ADX_SigState[r]), BORDER_FLAT);
       color textColor = ADX_GetRowTextColor(ADX_SigState[r]);
-
-      ADX_SetLabel(
-         ADX_Obj("TF", r),
-         ox + g_ColTF,
-         cy,
-         ADX_TF_Name[r],
-         textColor
-      );
-
-      ADX_SetLabel(
-         ADX_Obj("ADX", r),
-         ox + g_ColADX,
-         cy,
-         "ADX --",
-         textColor
-      );
-
-      ADX_SetLabel(
-         ADX_Obj("DIFF", r),
-         ox + g_ColDI,
-         cy,
-         "DI --",
-         textColor
-      );
-
-      ADX_SetLabel(
-         ADX_Obj("TRD", r),
-         ox + g_ColTrend,
-         cy,
-         "--",
-         Wait_Color
-      );
-
-      ADX_SetLabel(
-         ADX_Obj("SIG", r),
-         ox + g_ColSig,
-         cy,
-         "WAIT",
-         Wait_Color
-      );
+      ADX_SetLabel(ADX_Obj("TF", r), ox + g_ColTF, cy, ADX_TF_Name[r], textColor);
+      ADX_SetLabel(ADX_Obj("ADX", r), ox + g_ColADX, cy, "ADX --", textColor);
+      ADX_SetLabel(ADX_Obj("DIFF", r), ox + g_ColDI, cy, "DI --", textColor);
+      ADX_SetLabel(ADX_Obj("TRD", r), ox + g_ColTrend, cy, "--", Wait_Color);
+      ADX_SetLabel(ADX_Obj("SIG", r), ox + g_ColSig, cy, "WAIT", Wait_Color);
    }
-
-   g_LastW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
-   g_LastH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+   g_LastW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS); g_LastH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
 }
 
-void ADX_SetLoadingRow(int i, string adxText)
-{
-   ADX_UpdateLabel("ADX", i, adxText, Wait_Color);
-   ADX_UpdateLabel("DIFF", i, "--", Wait_Color);
-   ADX_UpdateLabel("TRD", i, "--", Wait_Color);
-   ADX_UpdateLabel("SIG", i, "WAIT", Wait_Color);
-
-   ADX_SigState[i] = 0;
-
-   ADX_UpdateRowBackground(i, 0);
+void ADX_SetLoadingRow(int i, string adxText) {
+   ADX_UpdateLabel("ADX", i, adxText, Wait_Color); ADX_UpdateLabel("DIFF", i, "--", Wait_Color);
+   ADX_UpdateLabel("TRD", i, "--", Wait_Color); ADX_UpdateLabel("SIG", i, "WAIT", Wait_Color);
+   ADX_SigState[i] = 0; ADX_UpdateRowBackground(i, 0);
 }
 
-bool ADX_UpdateTF(int i)
-{
-   if(ADX_Handle[i] == INVALID_HANDLE)
-   {
-      bool wasReady = ADX_Ready[i];
-
-      ADX_Ready[i] = false;
-      ADX_SetLoadingRow(i, "ADX ERR");
-
-      return wasReady;
+bool ADX_UpdateTF(int i) {
+   if(ADX_Handle[i] == INVALID_HANDLE) { bool wasReady = ADX_Ready[i]; ADX_Ready[i] = false; ADX_SetLoadingRow(i, "ADX ERR"); return wasReady; }
+   datetime barTime = iTime(ManagedSymbol(), ADX_TF[i], 0);
+   if(ADX_Ready[i] && barTime == ADX_LastBar[i]) return false;
+   double adxNow[1], adxPrev[1], pdi[1], mdi[1];
+   bool ok = (barTime > 0 && BarsCalculated(ADX_Handle[i]) >= g_MinBars && CopyBuffer(ADX_Handle[i], 0, 1, 1, adxNow) == 1 && CopyBuffer(ADX_Handle[i], 0, 2, 1, adxPrev) == 1 && CopyBuffer(ADX_Handle[i], 1, 1, 1, pdi) == 1 && CopyBuffer(ADX_Handle[i], 2, 1, 1, mdi) == 1);
+   if(ok) ok = (adxNow[0] != EMPTY_VALUE && adxPrev[0] != EMPTY_VALUE && pdi[0] != EMPTY_VALUE && mdi[0] != EMPTY_VALUE && MathIsValidNumber(adxNow[0]) && MathIsValidNumber(adxPrev[0]) && MathIsValidNumber(pdi[0]) && MathIsValidNumber(mdi[0]));
+   if(!ok) { bool wasReady = ADX_Ready[i]; ADX_Ready[i] = false; ADX_SetLoadingRow(i, "LOADING"); return wasReady; }
+   double currentADX = adxNow[0], previousADX = adxPrev[0], diDiff = MathAbs(pdi[0] - mdi[0]);
+   bool rising = (currentADX > previousADX), falling = (currentADX < previousADX);
+   bool enoughADX = (currentADX >= ADX_GetThreshold(i)), enoughDI = (diDiff >= Min_DI_Difference), trendOK = (!Require_ADX_Rising || rising);
+   int state = 0; string signal = "WAIT"; color signalColor = Wait_Color;
+   if(enoughADX && enoughDI && trendOK) {
+      if(pdi[0] > mdi[0]) { state = 1; signal = "BUY"; signalColor = Buy_Color; }
+      else if(mdi[0] > pdi[0]) { state = -1; signal = "SELL"; signalColor = Sell_Color; }
    }
-
-   datetime barTime = iTime(_Symbol, ADX_TF[i], 0);
-
-   // Use closed candle data.
-   if(ADX_Ready[i] && barTime == ADX_LastBar[i])
-      return false;
-
-   // Read each ADX candle separately.
-   double adxNow[1];
-   double adxPrev[1];
-   double pdi[1];
-   double mdi[1];
-
-   bool ok =
-      (
-         barTime > 0 &&
-         BarsCalculated(ADX_Handle[i]) >= g_MinBars &&
-
-         CopyBuffer(ADX_Handle[i], 0, 1, 1, adxNow) == 1 &&
-         CopyBuffer(ADX_Handle[i], 0, 2, 1, adxPrev) == 1 &&
-         CopyBuffer(ADX_Handle[i], 1, 1, 1, pdi) == 1 &&
-         CopyBuffer(ADX_Handle[i], 2, 1, 1, mdi) == 1
-      );
-
-   if(ok)
-   {
-      ok =
-         (
-            adxNow[0] != EMPTY_VALUE &&
-            adxPrev[0] != EMPTY_VALUE &&
-            pdi[0] != EMPTY_VALUE &&
-            mdi[0] != EMPTY_VALUE &&
-
-            MathIsValidNumber(adxNow[0]) &&
-            MathIsValidNumber(adxPrev[0]) &&
-            MathIsValidNumber(pdi[0]) &&
-            MathIsValidNumber(mdi[0])
-         );
-   }
-
-   if(!ok)
-   {
-      bool wasReady = ADX_Ready[i];
-
-      ADX_Ready[i] = false;
-      ADX_SetLoadingRow(i, "LOADING");
-
-      return wasReady;
-   }
-
-   // Current and previous closed candle.
-   double currentADX = adxNow[0];
-   double previousADX = adxPrev[0];
-
-   double diDiff = MathAbs(pdi[0] - mdi[0]);
-
-   bool rising = (currentADX > previousADX);
-   bool falling = (currentADX < previousADX);
-
-   bool enoughADX = (currentADX >= ADX_GetThreshold(i));
-   bool enoughDI = (diDiff >= Min_DI_Difference);
-   bool trendOK = (!Require_ADX_Rising || rising);
-
-   int state = 0;
-
-   string signal = "WAIT";
-   color signalColor = Wait_Color;
-
-   //================ SIGNAL LOGIC =================
-
-   if(enoughADX && enoughDI && trendOK)
-   {
-      if(pdi[0] > mdi[0])
-      {
-         state = 1;
-         signal = "BUY";
-         signalColor = Buy_Color;
-      }
-      else if(mdi[0] > pdi[0])
-      {
-         state = -1;
-         signal = "SELL";
-         signalColor = Sell_Color;
-      }
-   }
-
-   //================ ADX TREND ====================
-
-   string trend = "FLAT";
-   color trendColor = Wait_Color;
-
-   if(rising)
-   {
-      trend = "RISING";
-      trendColor = Rising_Color;
-   }
-   else if(falling)
-   {
-      trend = "FALLING";
-      trendColor = Falling_Color;
-   }
-
-   //================ DISPLAY ======================
-
+   string trend = "FLAT"; color trendColor = Wait_Color;
+   if(rising) { trend = "RISING"; trendColor = Rising_Color; } else if(falling) { trend = "FALLING"; trendColor = Falling_Color; }
    color rowTextColor = ADX_GetRowTextColor(state);
-
-   ADX_UpdateLabel(
-      "ADX",
-      i,
-      Show_ADX_Value
-      ? "ADX " + DoubleToString(currentADX, 1)
-      : "",
-      rowTextColor
-   );
-
-   ADX_UpdateLabel(
-      "DIFF",
-      i,
-      Show_DI_Difference
-      ? "DI " + DoubleToString(diDiff, 1)
-      : "",
-      rowTextColor
-   );
-
-   ADX_UpdateLabel(
-      "TRD",
-      i,
-      Show_ADX_Trend ? trend : "",
-      trendColor
-   );
-
-   ADX_UpdateLabel(
-      "SIG",
-      i,
-      signal,
-      signalColor
-   );
-
-   // Change complete row background.
+   ADX_UpdateLabel("ADX", i, Show_ADX_Value ? "ADX " + DoubleToString(currentADX, 1) : "", rowTextColor);
+   ADX_UpdateLabel("DIFF", i, Show_DI_Difference ? "DI " + DoubleToString(diDiff, 1) : "", rowTextColor);
+   ADX_UpdateLabel("TRD", i, Show_ADX_Trend ? trend : "", trendColor);
+   ADX_UpdateLabel("SIG", i, signal, signalColor);
    ADX_UpdateRowBackground(i, state);
-
-   ADX_SigState[i] = state;
-   ADX_LastBar[i] = barTime;
-   ADX_Ready[i] = true;
-
-   return true;
+   ADX_SigState[i] = state; ADX_LastBar[i] = barTime; ADX_Ready[i] = true; return true;
 }
 
-void ADX_SendSignalAlert(int dir, int count)
-{
-   string direction = (dir > 0 ? "BUY" : "SELL");
+void ADX_SendSignalAlert(int dir, int count) { string direction = (dir > 0 ? "BUY" : "SELL"); string msg = "[V2] " + ManagedSymbol() + " ADX MTF: " + direction + " | " + IntegerToString(count) + "/" + IntegerToString(ADX_TF_COUNT) + " agree"; Print(msg); if(Alert_Popup) Alert(msg); if(Alert_Push) SendNotification(msg); }
 
-   string msg =
-      _Symbol +
-      " ADX MTF: " +
-      direction +
-      " | " +
-      IntegerToString(count) +
-      "/" +
-      IntegerToString(ADX_TF_COUNT) +
-      " timeframes agree";
-
-   Print(msg);
-
-   if(Alert_Popup)
-      Alert(msg);
-
-   if(Alert_Push)
-      SendNotification(msg);
-}
-
-void ADX_UpdateAgreement()
-{
-   int buy = 0;
-   int sell = 0;
-
-   bool allReady = true;
-
-   for(int i = 0; i < ADX_TF_COUNT; i++)
-   {
-      if(!ADX_Ready[i])
-      {
-         allReady = false;
-         continue;
-      }
-
-      if(ADX_SigState[i] > 0)
-         buy++;
-
-      else if(ADX_SigState[i] < 0)
-         sell++;
-   }
-
+void ADX_UpdateAgreement() {
+   int buy = 0, sell = 0; bool allReady = true;
+   for(int i = 0; i < ADX_TF_COUNT; i++) { if(!ADX_Ready[i]) { allReady = false; continue; } if(ADX_SigState[i] > 0) buy++; else if(ADX_SigState[i] < 0) sell++; }
    int dir = 0;
-
-   if(allReady)
-   {
-      if(buy >= g_MinAgree && sell == 0)
-         dir = 1;
-
-      else if(sell >= g_MinAgree && buy == 0)
-         dir = -1;
-   }
-
-   // Alert only when overall direction changes.
-   if(allReady)
-   {
-      if(!g_AlertArmed)
-      {
-         g_AlertArmed = true;
-         g_LastDir = dir;
-      }
-      else if(dir != g_LastDir)
-      {
-         g_LastDir = dir;
-
-         if(dir != 0 && Alert_On_Agree)
-         {
-            ADX_SendSignalAlert(
-               dir,
-               (dir > 0 ? buy : sell)
-            );
-         }
-      }
-   }
+   if(allReady) { if(buy >= g_MinAgree && sell == 0) dir = 1; else if(sell >= g_MinAgree && buy == 0) dir = -1; }
+   if(allReady) { if(!g_AlertArmed) { g_AlertArmed = true; g_LastDir = dir; } else if(dir != g_LastDir) { g_LastDir = dir; if(dir != 0 && Alert_On_Agree) ADX_SendSignalAlert(dir, (dir > 0 ? buy : sell)); } }
 }
 
-void ADX_UpdateAll()
-{
-   bool changed = false;
+void ADX_UpdateAll() { bool changed = false; for(int i = 0; i < ADX_TF_COUNT; i++) { if(ADX_UpdateTF(i)) changed = true; } if(changed) { ADX_UpdateAgreement(); ChartRedraw(0); } }
 
-   for(int i = 0; i < ADX_TF_COUNT; i++)
-   {
-      if(ADX_UpdateTF(i))
-         changed = true;
-   }
-
-   if(changed)
-   {
-      ADX_UpdateAgreement();
-      ChartRedraw(0);
-   }
+bool ADX_Init() {
+   if(ADX_Period < 1 || Min_DI_Difference < 0.0 || Panel_Width < 100 || Panel_Height < 10 || Font_Size < 1) return false;
+   g_Font = (int)MathMax(6, Font_Size); double sc = g_Font / 8.0;
+   g_Width = (int)MathMax(Panel_Width, (int)MathRound(210 * sc)); g_Height = (int)MathMax(Panel_Height, (int)MathRound(g_Font * 2.5));
+   g_MinBars = (int)MathMax(ADX_Period * 3, 30); g_MinAgree = (int)MathMax(1, MathMin(ADX_TF_COUNT, Min_TF_Agree));
+   g_ColTF = (int)MathRound(7 * sc); g_ColADX = (int)MathRound(34 * sc); g_ColDI = (int)MathRound(87 * sc); g_ColTrend = (int)MathRound(132 * sc); g_ColSig = (int)MathRound(177 * sc);
+   for(int i = 0; i < ADX_TF_COUNT; i++) { ADX_Handle[i] = INVALID_HANDLE; ADX_LastBar[i] = 0; ADX_Ready[i] = false; ADX_SigState[i] = 0; }
+   for(int i = 0; i < ADX_TF_COUNT; i++) { ADX_Handle[i] = iADX(ManagedSymbol(), ADX_TF[i], ADX_Period); if(ADX_Handle[i] == INVALID_HANDLE) { for(int j = 0; j < i; j++) { if(ADX_Handle[j] != INVALID_HANDLE) { IndicatorRelease(ADX_Handle[j]); ADX_Handle[j] = INVALID_HANDLE; } } return false; } }
+   g_LastW = 0; g_LastH = 0; return true;
 }
 
-// Validates ADX inputs, sets panel sizes and creates ADX handles.
-bool ADX_Init()
-{
-   if(ADX_Period < 1)
-   {
-      Print("ADX_Period must be 1 or more");
-      return false;
-   }
-
-   if(Min_DI_Difference < 0.0)
-   {
-      Print("Min_DI_Difference cannot be negative");
-      return false;
-   }
-
-   if(Panel_Width < 100 || Panel_Height < 10)
-   {
-      Print("ADX Panel dimensions are too small");
-      return false;
-   }
-
-   if(Font_Size < 1)
-   {
-      Print("Font_Size must be 1 or more");
-      return false;
-   }
-
-   //================ PANEL DIMENSIONS ==============
-
-   g_Font = (int)MathMax(6, Font_Size);
-
-   double sc = g_Font / 8.0;
-
-   g_Width = (int)MathMax(
-      Panel_Width,
-      (int)MathRound(210 * sc)
-   );
-
-   g_Height = (int)MathMax(
-      Panel_Height,
-      (int)MathRound(g_Font * 2.5)
-   );
-
-   g_MinBars = (int)MathMax(
-      ADX_Period * 3,
-      30
-   );
-
-   g_MinAgree = (int)MathMax(
-      1,
-      MathMin(ADX_TF_COUNT, Min_TF_Agree)
-   );
-
-   //================ COLUMN POSITIONS ==============
-
-   g_ColTF = (int)MathRound(7 * sc);
-   g_ColADX = (int)MathRound(34 * sc);
-   g_ColDI = (int)MathRound(87 * sc);
-   g_ColTrend = (int)MathRound(132 * sc);
-   g_ColSig = (int)MathRound(177 * sc);
-
-   //================ INITIALIZE ARRAYS =============
-
-   for(int i = 0; i < ADX_TF_COUNT; i++)
-   {
-      ADX_Handle[i] = INVALID_HANDLE;
-      ADX_LastBar[i] = 0;
-      ADX_Ready[i] = false;
-      ADX_SigState[i] = 0;
-   }
-
-   //================ CREATE ADX HANDLES ============
-
-   for(int i = 0; i < ADX_TF_COUNT; i++)
-   {
-      ADX_Handle[i] = iADX(
-         _Symbol,
-         ADX_TF[i],
-         ADX_Period
-      );
-
-      if(ADX_Handle[i] == INVALID_HANDLE)
-      {
-         Print(
-            "ADX Handle Failed: ",
-            ADX_TF_Name[i],
-            " Error: ",
-            GetLastError()
-         );
-
-         for(int j = 0; j < i; j++)
-         {
-            if(ADX_Handle[j] != INVALID_HANDLE)
-            {
-               IndicatorRelease(ADX_Handle[j]);
-               ADX_Handle[j] = INVALID_HANDLE;
-            }
-         }
-
-         return false;
-      }
-   }
-
-   g_LastW = 0;
-   g_LastH = 0;
-
-   return true;
-}
-
-// Releases ADX handles and removes ADX objects from the chart.
-void ADX_Deinit()
-{
-   for(int i = 0; i < ADX_TF_COUNT; i++)
-   {
-      if(ADX_Handle[i] != INVALID_HANDLE)
-      {
-         IndicatorRelease(ADX_Handle[i]);
-         ADX_Handle[i] = INVALID_HANDLE;
-      }
-   }
-
-   ObjectsDeleteAll(0, ADX_OBJ_PREFIX);
-}
-
-// Re-layout the ADX panel when the chart size changes.
-void ADX_HandleChartChange()
-{
-   int w = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
-   int h = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
-
-   if(w != g_LastW || h != g_LastH)
-   {
-      ADX_LayoutAll();
-      ChartRedraw(0);
-   }
-}
-
-//====================== UI UPDATE ===================================
-void UpdateHistoryPanel()
-{
-   int count = 0;
-
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
-      ulong ticket = PositionGetTicket(i);
-
-      if(ticket == 0 || !IsManagedPosition())
-         continue;
-
-      ENUM_POSITION_TYPE type =
-         (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
-
-      double comm = GetPositionEntryCommission(ticket) * 2.0;
-
-      double netPL =
-         PositionGetDouble(POSITION_PROFIT)
-         + PositionGetDouble(POSITION_SWAP)
-         - comm;
-
-      string side =
-         type == POSITION_TYPE_BUY ? "BUY" : "SELL";
-
-      string txt =
-         side + " " + DoubleToString(netPL, 2);
-
-      if(netPL > 0.0)
-         txt = side + " +" + DoubleToString(netPL, 2);
-
-      color plColor =
-         netPL > 0.0
-         ? clrLimeGreen
-         : (netPL < 0.0 ? clrTomato : clrWhite);
-
-      ObjectSetString(
-         0, HIST_LBL[count], OBJPROP_TEXT, txt
-      );
-
-      ObjectSetInteger(
-         0, HIST_LBL[count], OBJPROP_COLOR, plColor
-      );
-
-      count++;
-
-      if(count >= histMaxItems)
-         break;
-   }
-
-   for(int i = count; i < histMaxItems; i++)
-   {
-      ObjectSetString(
-         0, HIST_LBL[i], OBJPROP_TEXT, ""
-      );
-
-      ObjectSetInteger(
-         0, HIST_LBL[i], OBJPROP_COLOR, clrWhite
-      );
-   }
-
-   ChartRedraw();
-}
-
-void UpdatePanel()
-{
-   if(ObjectFind(0, LBL_STATUS) < 0)
-      return;
-
-   string status = "ACTIVE";
-   color statusColor = clrLimeGreen;
-
-   if(DailyLocked())
-   {
-      status = "DAILY LOCKED";
-      statusColor = clrOrange;
-   }
-
-   if(accountClosePending)
-   {
-      status = "CLOSING ALL...";
-      statusColor = clrRed;
-   }
-   else if(closingBasket)
-   {
-      status = "CLOSING BASKET...";
-      statusColor = clrYellow;
-   }
-
-   ObjectSetString(
-      0,
-      LBL_STATUS,
-      OBJPROP_TEXT,
-      "Status: " + status
-   );
-
-   ObjectSetInteger(
-      0,
-      LBL_STATUS,
-      OBJPROP_COLOR,
-      statusColor
-   );
-
-   string newsStr;
-   color newsClr;
-
-   GetNewsDisplayInfo(newsStr, newsClr);
-
-   ObjectSetString(
-      0, LBL_NEWS, OBJPROP_TEXT, newsStr
-   );
-
-   ObjectSetInteger(
-      0, LBL_NEWS, OBJPROP_COLOR, newsClr
-   );
-
-   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
-   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
-
-   string curr = AccountCurrency();
-
-   ObjectSetString(
-      0,
-      LBL_BALANCE,
-      OBJPROP_TEXT,
-      "Balance: " + curr + " " + DoubleToString(balance, 2)
-   );
-
-   ObjectSetString(
-      0,
-      LBL_EQUITY,
-      OBJPROP_TEXT,
-      "Equity: " + curr + " " + DoubleToString(equity, 2)
-   );
-
-   double buyLot = 0.0;
-   double sellLot = 0.0;
-   double buyValue = 0.0;
-   double sellValue = 0.0;
-
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
-      ulong ticket = PositionGetTicket(i);
-
-      if(ticket == 0 || !IsManagedPosition())
-         continue;
-
-      ENUM_POSITION_TYPE type =
-         (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
-
-      double vol = PositionGetDouble(POSITION_VOLUME);
-      double open = PositionGetDouble(POSITION_PRICE_OPEN);
-
-      if(type == POSITION_TYPE_BUY)
-      {
-         buyLot += vol;
-         buyValue += vol * open;
-      }
-      else if(type == POSITION_TYPE_SELL)
-      {
-         sellLot += vol;
-         sellValue += vol * open;
-      }
-   }
-
-   string avgBuy =
-      buyLot > 0.0
-      ? DoubleToString(
-           buyValue / buyLot,
-           PriceDigits(ManagedSymbol())
-        )
-      : "--";
-
-   string avgSell =
-      sellLot > 0.0
-      ? DoubleToString(
-           sellValue / sellLot,
-           PriceDigits(ManagedSymbol())
-        )
-      : "--";
-
-   ObjectSetString(
-      0,
-      LBL_AVGBUY,
-      OBJPROP_TEXT,
-      "Average BUY Price: " + avgBuy
-   );
-
-   ObjectSetString(
-      0,
-      LBL_AVGSELL,
-      OBJPROP_TEXT,
-      "Average SELL Price: " + avgSell
-   );
-
-   UpdateHistoryPanel();
-   UpdateButtonsDynamic();
-}
+void ADX_Deinit() { for(int i = 0; i < ADX_TF_COUNT; i++) { if(ADX_Handle[i] != INVALID_HANDLE) { IndicatorRelease(ADX_Handle[i]); ADX_Handle[i] = INVALID_HANDLE; } } ObjectsDeleteAll(0, ADX_OBJ_PREFIX); }
+void ADX_HandleChartChange() { int w = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS); int h = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS); if(w != g_LastW || h != g_LastH) { ADX_LayoutAll(); ChartRedraw(0); } }
 
 //====================== INIT / DEINIT ===============================
-int OnInit()
-{
+int OnInit() {
+   atrHandle = INVALID_HANDLE;
+   for(int i = 0; i < MTF_TF_COUNT; i++) { mtfEmaFastHandles[i] = INVALID_HANDLE; mtfEmaSlowHandles[i] = INVALID_HANDLE; }
+   for(int i = 0; i < ADX_TF_COUNT; i++) ADX_Handle[i] = INVALID_HANDLE;
+   initTick = GetTickCount64(); lastRiskCleanTick = 0;
+   pendingDir = 0;
    string symbol = ManagedSymbol();
-
-   if(!SymbolSelect(symbol, true))
-      return INIT_FAILED;
-
-   // Validate EMA input periods.
-   if(MTF_EMA_Fast_Period <= 0 ||
-      MTF_EMA_Slow_Period <= 0 ||
-      MTF_EMA_Fast_Period >= MTF_EMA_Slow_Period)
-   {
-      Print(
-         "MTF EMA ERROR: Fast period must be positive ",
-         "and smaller than Slow period."
-      );
-
-      return INIT_PARAMETERS_INCORRECT;
+   if(!SymbolSelect(symbol, true)) return INIT_FAILED;
+   if(InpRiskPercent <= 0.0 || InpTPPercent <= 0.0 || InpAtrSLMultiplier <= 0.0 || InpMaxTrades < 1 || InpMaxDailyLosingTrades < 1 || InpCheckSeconds < 1) return INIT_PARAMETERS_INCORRECT;
+   if(InpVolumePeriod < 2 || InpVolumeMultiplier <= 0.0 || InpVolumeMinBodyRatio < 0.0 || InpVolumeMinBodyRatio > 1.0) return INIT_PARAMETERS_INCORRECT;
+   if(MTF_EMA_Fast_Period <= 0 || MTF_EMA_Slow_Period <= 0 || MTF_EMA_Fast_Period >= MTF_EMA_Slow_Period) return INIT_PARAMETERS_INCORRECT;
+   trade.SetExpertMagicNumber(InpMagic); trade.SetDeviationInPoints(InpDeviation); trade.SetTypeFillingBySymbol(symbol); trade.SetAsyncMode(false);
+   atrHandle = iATR(symbol, InpAtrTimeframe, 14);
+   if(atrHandle == INVALID_HANDLE) return INIT_FAILED;
+   for(int i = 0; i < MTF_TF_COUNT; i++) {
+      mtfEmaFastHandles[i] = iMA(symbol, mtfTFs[i], MTF_EMA_Fast_Period, 0, MODE_EMA, PRICE_CLOSE);
+      mtfEmaSlowHandles[i] = iMA(symbol, mtfTFs[i], MTF_EMA_Slow_Period, 0, MODE_EMA, PRICE_CLOSE);
+      if(mtfEmaFastHandles[i] == INVALID_HANDLE || mtfEmaSlowHandles[i] == INVALID_HANDLE) return INIT_FAILED;
    }
-
-   prefix =
-      "MBM_" +
-      IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) +
-      "_" +
-      symbol +
-      "_" +
-      IntegerToString((long)InpMagic);
-
-   gvDay = prefix + "_DAY";
-   gvBasketsCount = prefix + "_BASKETS";
-   gvClose = prefix + "_CLOSE";
-   gvAccountClose = prefix + "_ACCOUNT_CLOSE";
-   gvTrailActive = prefix + "_TRAIL_ACTIVE";
-   gvTrailPeak = prefix + "_TRAIL_PEAK";
-
-   InitJournalGlobals();
-
-   trade.SetExpertMagicNumber(InpMagic);
-   trade.SetDeviationInPoints(InpDeviation);
-   trade.SetTypeFillingBySymbol(symbol);
-   trade.SetAsyncMode(false);
-
-   // Initialize EMA handles and dashboard data.
-   for(int i = 0; i < MTF_TF_COUNT; i++)
-   {
-      mtfEmaFastHandles[i] = INVALID_HANDLE;
-      mtfEmaSlowHandles[i] = INVALID_HANDLE;
-
-      mtfTrends[i].emaFast = 0.0;
-      mtfTrends[i].emaSlow = 0.0;
-      mtfTrends[i].price = 0.0;
-      mtfTrends[i].trend = 0;
-      mtfTrends[i].trendColor = MTF_Color_Neutral;
-   }
-
-   for(int i = 0; i < MTF_TF_COUNT; i++)
-   {
-      mtfEmaFastHandles[i] = iMA(
-         symbol,
-         mtfTFs[i],
-         MTF_EMA_Fast_Period,
-         0,
-         MODE_EMA,
-         PRICE_CLOSE
-      );
-
-      mtfEmaSlowHandles[i] = iMA(
-         symbol,
-         mtfTFs[i],
-         MTF_EMA_Slow_Period,
-         0,
-         MODE_EMA,
-         PRICE_CLOSE
-      );
-
-      if(mtfEmaFastHandles[i] == INVALID_HANDLE ||
-         mtfEmaSlowHandles[i] == INVALID_HANDLE)
-      {
-         Print(
-            "Failed MTF EMA handle: ",
-            mtfTF_Names[i],
-            " | Error: ",
-            GetLastError()
-         );
-
-         // Release any handles already created.
-         for(int j = 0; j < MTF_TF_COUNT; j++)
-         {
-            if(mtfEmaFastHandles[j] != INVALID_HANDLE)
-            {
-               IndicatorRelease(mtfEmaFastHandles[j]);
-               mtfEmaFastHandles[j] = INVALID_HANDLE;
-            }
-
-            if(mtfEmaSlowHandles[j] != INVALID_HANDLE)
-            {
-               IndicatorRelease(mtfEmaSlowHandles[j]);
-               mtfEmaSlowHandles[j] = INVALID_HANDLE;
-            }
-         }
-
-         return INIT_FAILED;
-      }
-   }
-
-   // Initialize ADX panel (validation + handles).
-   if(!ADX_Init())
-   {
-      for(int j = 0; j < MTF_TF_COUNT; j++)
-      {
-         if(mtfEmaFastHandles[j] != INVALID_HANDLE)
-         {
-            IndicatorRelease(mtfEmaFastHandles[j]);
-            mtfEmaFastHandles[j] = INVALID_HANDLE;
-         }
-
-         if(mtfEmaSlowHandles[j] != INVALID_HANDLE)
-         {
-            IndicatorRelease(mtfEmaSlowHandles[j]);
-            mtfEmaSlowHandles[j] = INVALID_HANDLE;
-         }
-      }
-
-      return INIT_PARAMETERS_INCORRECT;
-   }
-
-   LoadData();
-
-   if(GlobalVariableCheck(gvJournalID) &&
-      JournalBasketID() != "" &&
-      CountPositions() == 0)
-   {
-      double offlineBasketNet =
-         GlobalVariableGet(gvJournalProfit);
-
-      Journal_WriteSummary();
-
-      dailyBasketsCount++;
-      SaveData();
-   }
-
-   RecalculateDailyStats();
-
-   CreatePanel();
-   MTF_CreateDashboard();
-   MTF_UpdateDashboard();
-
-   // ADX panel: draw beside the EMA dashboard and update once.
-   ADX_LayoutAll();
-   ADX_UpdateAll();
-
+   if(!ADX_Init()) return INIT_PARAMETERS_INCORRECT;
+   CreatePanel(); MTF_CreateDashboard(); MTF_UpdateDashboard();
+   Volume_Init(); Volume_LayoutAll(); Volume_UpdateDashboard();
+   ADX_LayoutAll(); ADX_UpdateAll();
    UpdateButtonsDynamic();
-
+   UpdatePositionSLLines();     // create SL lines for any existing positions
    EventSetTimer(InpCheckSeconds);
-
+   Print("=== V2 EA Initialized | Magic=", InpMagic, " | Symbol=", symbol, " ===");
    return INIT_SUCCEEDED;
 }
 
-void OnDeinit(const int reason)
-{
+void OnDeinit(const int reason) {
    EventKillTimer();
-
-   for(int i = 0; i < MTF_TF_COUNT; i++)
-   {
-      if(mtfEmaFastHandles[i] != INVALID_HANDLE)
-         IndicatorRelease(mtfEmaFastHandles[i]);
-
-      if(mtfEmaSlowHandles[i] != INVALID_HANDLE)
-         IndicatorRelease(mtfEmaSlowHandles[i]);
+   if(atrHandle != INVALID_HANDLE) IndicatorRelease(atrHandle);
+   for(int i = 0; i < MTF_TF_COUNT; i++) {
+      if(mtfEmaFastHandles[i] != INVALID_HANDLE) IndicatorRelease(mtfEmaFastHandles[i]);
+      if(mtfEmaSlowHandles[i] != INVALID_HANDLE) IndicatorRelease(mtfEmaSlowHandles[i]);
    }
-
-   ADX_Deinit();
-
-   ObjectsDeleteAll(0, "MBM_");
-   ObjectsDeleteAll(0, MTF_OBJ_PREFIX);
+   ADX_Deinit(); Volume_Deinit();
+   ObjectsDeleteAll(0, "V2MBM_"); ObjectsDeleteAll(0, MTF_OBJ_PREFIX);
 }
 
 //====================== EVENTS ======================================
-void OnTick()
-{
-   ManageBasket();
-   UpdatePanel();
+void OnTick() {
+   ManageOpenPositions();
+   UpdatePositionSLLines();
+   if(pendingDir != 0) RecalculatePending();
+   ulong nowTick = GetTickCount64();
+   if(lastPanelTick == 0 || nowTick - lastPanelTick >= 500) {
+      lastPanelTick = nowTick;
+      UpdatePanel();
+   }
 }
 
-void OnTimer()
-{
-   RecalculateDailyStats();
-   ManageBasket();
-   UpdatePanel();
-   MTF_UpdateDashboard();
-   ADX_UpdateAll();
+void OnTimer() {
+   ManageOpenPositions();
+   UpdatePositionSLLines();
+   if(pendingDir != 0) RecalculatePending();
+   lastPanelTick = GetTickCount64();
+   UpdatePanel(); MTF_UpdateDashboard(); Volume_UpdateDashboard(); ADX_UpdateAll();
+   if(accountClosePending) ProcessAccountCloseAll();
+   CleanupInitialRisks();
 }
 
-//====================== TRADE TRANSACTION ===========================
-void OnTradeTransaction(
-   const MqlTradeTransaction &trans,
-   const MqlTradeRequest &request,
-   const MqlTradeResult &result
-)
-{
-   if(trans.type != TRADE_TRANSACTION_DEAL_ADD ||
-      trans.deal == 0 ||
-      !HistoryDealSelect(trans.deal))
-      return;
+void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam) {
+   if(id == CHARTEVENT_CHART_CHANGE) { ADX_HandleChartChange(); Volume_LayoutAll(); }
 
-   string sym =
-      HistoryDealGetString(trans.deal, DEAL_SYMBOL);
-
-   long mag =
-      HistoryDealGetInteger(trans.deal, DEAL_MAGIC);
-
-   if(sym != ManagedSymbol() ||
-      (mag != InpMagic && mag != 0))
-      return;
-
-   long entry =
-      HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
-
-   ulong positionID =
-      (ulong)HistoryDealGetInteger(trans.deal, DEAL_POSITION_ID);
-
-   bool isManagedOpen =
-      (mag == InpMagic &&
-       (entry == DEAL_ENTRY_IN || entry == DEAL_ENTRY_INOUT));
-
-   bool isManagedClose =
-      ((mag == InpMagic || mag == 0) &&
-       IsManagedPositionID(positionID) &&
-       (entry == DEAL_ENTRY_OUT || entry == DEAL_ENTRY_INOUT));
-
-   if(isManagedOpen && JournalBasketID() == "")
-   {
-      GlobalVariableSet(gvJournalID, (double)trans.deal);
-      GlobalVariableSet(gvJournalOrders, 0.0);
-      GlobalVariableSet(gvJournalLots, 0.0);
-      GlobalVariableSet(gvJournalProfit, 0.0);
-
-      long dealType =
-         HistoryDealGetInteger(trans.deal, DEAL_TYPE);
-
-      GlobalVariableSet(
-         gvJournalType,
-         dealType == DEAL_TYPE_BUY ? 1.0 : -1.0
-      );
+   if(id == CHARTEVENT_OBJECT_DRAG) {
+      if(sparam == BTN_PANEL_BG) { btnPanelX = (int)ObjectGetInteger(0, BTN_PANEL_BG, OBJPROP_XDISTANCE); btnPanelY = (int)ObjectGetInteger(0, BTN_PANEL_BG, OBJPROP_YDISTANCE); RedrawButtonPanel(); }
+      else if(sparam == LBL_DAILY_BG) { int newX = (int)ObjectGetInteger(0, LBL_DAILY_BG, OBJPROP_XDISTANCE); int newY = (int)ObjectGetInteger(0, LBL_DAILY_BG, OBJPROP_YDISTANCE); btnPanelX = newX - 10; btnPanelY = newY - 105; RedrawButtonPanel(); }
+      else if(sparam == INFO_PANEL_BG) { infoPanelX = (int)ObjectGetInteger(0, INFO_PANEL_BG, OBJPROP_XDISTANCE); infoPanelY = (int)ObjectGetInteger(0, INFO_PANEL_BG, OBJPROP_YDISTANCE); RedrawInfoPanel(); }
+      else if(sparam == PENDING_SL_LINE) {
+         pending_sl_price = ObjectGetDouble(0, PENDING_SL_LINE, OBJPROP_PRICE);
+         RecalculatePending();
+         UpdatePanel();
+         ChartRedraw();
+      }
+      else if(StringFind(sparam, POS_SL_PREFIX) == 0) {
+         HandlePositionSLDrag(sparam);
+      }
+      ChartRedraw(); return;
    }
 
-   if(isManagedClose)
-   {
-      Journal_WriteDetail(trans.deal);
-
-      int curOrders =
-         (int)GlobalVariableGet(gvJournalOrders) + 1;
-
-      double curLots =
-         GlobalVariableGet(gvJournalLots) +
-         HistoryDealGetDouble(trans.deal, DEAL_VOLUME);
-
-      double curProfit =
-         GlobalVariableGet(gvJournalProfit) +
-         HistoryDealGetDouble(trans.deal, DEAL_PROFIT) +
-         HistoryDealGetDouble(trans.deal, DEAL_SWAP) +
-         HistoryDealGetDouble(trans.deal, DEAL_COMMISSION) +
-         HistoryDealGetDouble(trans.deal, DEAL_FEE);
-
-      GlobalVariableSet(gvJournalOrders, (double)curOrders);
-      GlobalVariableSet(gvJournalLots, curLots);
-      GlobalVariableSet(gvJournalProfit, curProfit);
-   }
-
-   if(CountPositions() == 0 && JournalBasketID() != "")
-   {
-      double basketNet =
-         GlobalVariableGet(gvJournalProfit);
-
-      Journal_WriteSummary();
-
-      dailyBasketsCount++;
-      SaveData();
-   }
-
-   RecalculateDailyStats();
-   UpdatePanel();
-   ChartRedraw();
-}
-
-//====================== CHART EVENTS ================================
-void OnChartEvent(
-   const int id,
-   const long &lparam,
-   const double &dparam,
-   const string &sparam
-)
-{
-   // ADX panel: re-layout on chart resize.
-   if(id == CHARTEVENT_CHART_CHANGE)
-      ADX_HandleChartChange();
-
-   if(id == CHARTEVENT_OBJECT_DRAG)
-   {
-      if(sparam == BTN_PANEL_BG)
-      {
-         btnPanelX =
-            (int)ObjectGetInteger(
-               0, BTN_PANEL_BG, OBJPROP_XDISTANCE
-            );
-
-         btnPanelY =
-            (int)ObjectGetInteger(
-               0, BTN_PANEL_BG, OBJPROP_YDISTANCE
-            );
-
-         RedrawButtonPanel();
+   if(id == CHARTEVENT_OBJECT_CLICK) {
+      if(sparam == BUY_BUTTON) {
+         ObjectSetInteger(0, BUY_BUTTON, OBJPROP_STATE, false);
+         if(pendingDir == 0) StartPending(true);
+         else if(pendingDir > 0) ConfirmPending();
+         else CancelPending();
       }
-      else if(sparam == LBL_DAILY_BG)
-      {
-         int newX =
-            (int)ObjectGetInteger(
-               0, LBL_DAILY_BG, OBJPROP_XDISTANCE
-            );
-
-         int newY =
-            (int)ObjectGetInteger(
-               0, LBL_DAILY_BG, OBJPROP_YDISTANCE
-            );
-
-         btnPanelX = newX - 10;
-         btnPanelY = newY - 105;
-
-         RedrawButtonPanel();
+      else if(sparam == SELL_BUTTON) {
+         ObjectSetInteger(0, SELL_BUTTON, OBJPROP_STATE, false);
+         if(pendingDir == 0) StartPending(false);
+         else if(pendingDir < 0) ConfirmPending();
+         else CancelPending();
       }
-      else if(sparam == INFO_PANEL_BG)
-      {
-         infoPanelX =
-            (int)ObjectGetInteger(
-               0, INFO_PANEL_BG, OBJPROP_XDISTANCE
-            );
-
-         infoPanelY =
-            (int)ObjectGetInteger(
-               0, INFO_PANEL_BG, OBJPROP_YDISTANCE
-            );
-
-         RedrawInfoPanel();
-      }
-      else if(sparam == HIST_PANEL_BG)
-      {
-         histPanelX =
-            (int)ObjectGetInteger(
-               0, HIST_PANEL_BG, OBJPROP_XDISTANCE
-            );
-
-         histPanelY =
-            (int)ObjectGetInteger(
-               0, HIST_PANEL_BG, OBJPROP_YDISTANCE
-            );
-
-         RedrawHistoryPanel();
-      }
-
-      ChartRedraw();
-      return;
-   }
-
-   if(id == CHARTEVENT_OBJECT_CLICK)
-   {
-      if(sparam == BUY_BUTTON)
-      {
-         ObjectSetInteger(
-            0, BUY_BUTTON, OBJPROP_STATE, false
-         );
-
-         OpenTrade(true);
-      }
-      else if(sparam == SELL_BUTTON)
-      {
-         ObjectSetInteger(
-            0, SELL_BUTTON, OBJPROP_STATE, false
-         );
-
-         OpenTrade(false);
-      }
-      else if(sparam == CLOSEBEST_BUTTON)
-      {
-         ObjectSetInteger(
-            0, CLOSEBEST_BUTTON, OBJPROP_STATE, false
-         );
-
-         CloseMostProfitable();
-      }
-      else if(sparam == BTN_PLUS)
-      {
-         ObjectSetInteger(
-            0, BTN_PLUS, OBJPROP_STATE, false
-         );
-
-         if(infoFontSize < 16)
-         {
-            int oldH = (infoRowHeight * 6) + 40;
-            int oldW = infoPanelWidth;
-
-            infoFontSize++;
-            infoRowHeight += 2;
-            infoPanelWidth += 20;
-
-            infoPanelX -= (infoPanelWidth - oldW) / 2;
-
-            infoPanelY -=
-               ((infoRowHeight * 6) + 40 - oldH) / 2;
-
-            RedrawInfoPanel();
-         }
-      }
-      else if(sparam == BTN_MINUS)
-      {
-         ObjectSetInteger(
-            0, BTN_MINUS, OBJPROP_STATE, false
-         );
-
-         if(infoFontSize > 8)
-         {
-            int oldH = (infoRowHeight * 6) + 40;
-            int oldW = infoPanelWidth;
-
-            infoFontSize--;
-            infoRowHeight -= 2;
-            infoPanelWidth -= 20;
-
-            infoPanelX -= (infoPanelWidth - oldW) / 2;
-
-            infoPanelY -=
-               ((infoRowHeight * 6) + 40 - oldH) / 2;
-
-            RedrawInfoPanel();
-         }
-      }
-      else if(sparam == CLOSEALL_BUTTON)
-      {
-         ObjectSetInteger(
-            0, CLOSEALL_BUTTON, OBJPROP_STATE, false
-         );
-
-         accountClosePending = true;
-         closingBasket = false;
-
-         ResetTrail();
-         SaveData();
-
-         ProcessAccountCloseAll();
-      }
-
+      else if(sparam == CLOSEBEST_BUTTON) { ObjectSetInteger(0, CLOSEBEST_BUTTON, OBJPROP_STATE, false); CloseMostProfitable(); }
+      else if(sparam == BTN_PLUS) { ObjectSetInteger(0, BTN_PLUS, OBJPROP_STATE, false); if(infoFontSize < 16) { int oldH = (infoRowHeight * 7) + 40; int oldW = infoPanelWidth; infoFontSize++; infoRowHeight += 2; infoPanelWidth += 20; infoPanelX -= (infoPanelWidth - oldW) / 2; infoPanelY -= ((infoRowHeight * 7) + 40 - oldH) / 2; RedrawInfoPanel(); } }
+      else if(sparam == BTN_MINUS) { ObjectSetInteger(0, BTN_MINUS, OBJPROP_STATE, false); if(infoFontSize > 8) { int oldH = (infoRowHeight * 7) + 40; int oldW = infoPanelWidth; infoFontSize--; infoRowHeight -= 2; infoPanelWidth -= 20; infoPanelX -= (infoPanelWidth - oldW) / 2; infoPanelY -= ((infoRowHeight * 7) + 40 - oldH) / 2; RedrawInfoPanel(); } }
+      else if(sparam == CLOSEALL_BUTTON) { ObjectSetInteger(0, CLOSEALL_BUTTON, OBJPROP_STATE, false); accountClosePending = true; ProcessAccountCloseAll(); }
+      UpdatePanel();
       ChartRedraw();
    }
 }
-
 //+------------------------------------------------------------------+
